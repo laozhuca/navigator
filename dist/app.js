@@ -1,4 +1,5 @@
 import {createScene} from './scene.js?v=8';
+import * as sand from './sand.js?v=1';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -18,7 +19,12 @@ function setBusy(active) {
 }
 
 // ---------- the water and the creature ----------
+let progressShown = false;
 function showProgress(share) {
+  if (!progressShown && document.documentElement.classList.contains('loading')) {
+    progressShown = true;
+    requestAnimationFrame(() => sand.gather(progress.lastChild, 0.9));
+  }
   const percent = Math.round(share * 100);
   progress.style.setProperty('--loaded', share);
   progress.setAttribute('aria-valuenow', percent);
@@ -31,6 +37,7 @@ water.ready.then(() => doneLoading(), error => doneLoading('The water is too dar
 function doneLoading(error) {
   if (!loading) return;
   loading = false;
+  sand.scatter([progress.lastChild], {sweep: 0.3});
   document.documentElement.classList.remove('loading');
   if (error) showAnswer(error, 6000);
   positionCursor();
@@ -76,16 +83,45 @@ document.addEventListener('keydown', event => {
   if (event.key.length === 1 || event.key === 'Dead' || event.key === 'Process') focusPrompt();
 });
 
-// The sent question sinks from where it was typed and dissolves.
+// Typed letters gather out of a puff of sand; deleted ones crumble away.
+function letterBox(start, end) {
+  const box = input.getBoundingClientRect();
+  measure.textContent = input.value.slice(0, start);
+  const left = box.left + measure.offsetWidth - input.scrollLeft;
+  return {text: input.value.slice(start, end), left, middle: box.top + box.height / 2};
+}
+input.addEventListener('beforeinput', event => {
+  if (!event.inputType.startsWith('delete')) return;
+  let start = input.selectionStart, end = input.selectionEnd;
+  if (start === end) {
+    if (event.inputType === 'deleteContentBackward') start = Math.max(0, start - 1);
+    else if (event.inputType === 'deleteContentForward') end = Math.min(input.value.length, end + 1);
+    else return;
+  }
+  if (end - start > 60) return;
+  const {text, left, middle} = letterBox(start, end);
+  sand.scatterAt(text, left, middle, getComputedStyle(input));
+});
+input.addEventListener('input', event => {
+  if (!event.inputType?.startsWith('insert') || !event.data || event.data.length > 60) return;
+  const end = input.selectionStart;
+  const {text, left, middle} = letterBox(end - event.data.length, end);
+  sand.gatherAt(text, left, middle, getComputedStyle(input));
+});
+
+// The sent question crumbles into sand where it was typed, and sinks.
 function sink(text) {
   const box = input.getBoundingClientRect();
-  sinking.textContent = text;
-  sinking.style.left = box.left + 'px';
-  sinking.style.top = box.top + 'px';
-  sinking.style.font = getComputedStyle(input).font;
-  sinking.classList.remove('go');
-  void sinking.offsetWidth;
-  sinking.classList.add('go');
+  const style = getComputedStyle(input);
+  sinking.replaceChildren(...splitWords(text).map(part => {
+    const span = document.createElement('span');
+    span.textContent = part;
+    return span;
+  }));
+  sinking.style.left = box.left - input.scrollLeft + 'px';
+  sinking.style.top = box.top + (box.height - sinking.offsetHeight) / 2 + 'px';
+  sinking.style.fontSize = style.fontSize;
+  sand.scatter(sinking.children, {sweep: 0.7, sink: 1.8});
 }
 
 // ---------- the answer ----------
@@ -105,8 +141,10 @@ let shownAt = 0;
 async function showAnswer(text, hold = readingTime(text)) {
   const mine = ++shownAt;
   skip?.();
-  reply.classList.remove('fading');
-  // Word by word, as if surfacing from the murk.
+  await sand.ready;
+  // whatever is still on screen crumbles away first
+  sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.4});
+  // Word by word, each gathering out of the sand.
   reply.replaceChildren(...splitWords(text).map(part => {
     const span = document.createElement('span');
     span.textContent = part;
@@ -116,15 +154,17 @@ async function showAnswer(text, hold = readingTime(text)) {
   const spans = [...reply.children];
   for (const span of spans) {
     if (mine !== shownAt) return;
-    span.classList.add('in');
-    if (span.textContent.trim()) await wait(90);
+    if (span.textContent.trim()) {
+      sand.gather(span, 1.1);
+      setTimeout(() => span.classList.add('in'), 550);
+      await wait(110);
+    } else span.classList.add('in');
   }
   // A click or a key press lets it go sooner.
   await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
   skip = null;
   if (mine !== shownAt) return;
-  reply.classList.remove('shown');
-  reply.classList.add('fading');
+  sand.scatter(reply.children, {sweep: 1.2});
 }
 document.addEventListener('pointerdown', () => skip?.());
 document.addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'Enter') skip?.(); });
@@ -228,8 +268,10 @@ form.addEventListener('submit', async event => {
   sink(text);
   input.value = '';
   positionCursor();
-  reply.classList.remove('shown', 'fading');
-  reply.textContent = '';
+  // a previous answer still showing crumbles away
+  shownAt++;
+  skip?.();
+  sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.5});
 
   // It swims up while the answer forms, and once it reaches the front of the
   // screen it carries on, curving slowly off sideways. The answer appears as
