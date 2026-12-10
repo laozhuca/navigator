@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=13';
-import * as sand from './sand.js?v=5';
+import * as sand from './sand.js?v=7';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -23,7 +23,7 @@ let progressShown = false;
 function showProgress(share) {
   if (!progressShown && document.documentElement.classList.contains('loading')) {
     progressShown = true;
-    requestAnimationFrame(() => sand.gather(progress.lastChild, 0.9));
+    requestAnimationFrame(() => sand.gather(progress.lastChild, {sweep: 0.3}));
   }
   const percent = Math.round(share * 100);
   progress.style.setProperty('--loaded', share);
@@ -138,7 +138,7 @@ async function showAnswer(text, hold = readingTime(text)) {
   await sand.ready;
   // whatever is still on screen crumbles away first
   sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.4});
-  // Word by word, each forming out of the dust.
+  // The whole answer forms out of the dust, the upwind edge first.
   reply.replaceChildren(...splitWords(text).map(part => {
     const span = document.createElement('span');
     span.textContent = part;
@@ -146,14 +146,9 @@ async function showAnswer(text, hold = readingTime(text)) {
   }));
   reply.classList.add('shown');
   const spans = [...reply.children];
-  for (const span of spans) {
-    if (mine !== shownAt) return;
-    if (span.textContent.trim()) {
-      span.classList.add('in');
-      sand.gather(span, 1.1);
-      await wait(110);
-    } else span.classList.add('in');
-  }
+  for (const span of spans) span.classList.add('in');
+  await sand.gather(spans, {sweep: 1.1});
+  if (mine !== shownAt) return;
   // A click or a key press lets it go sooner.
   await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
   skip = null;
