@@ -1,4 +1,4 @@
-// A frame of cast stone around the page: a slab that widens towards the floor, with a deep
+// A frame of old cast concrete around the page: a grey, weathered slab with a deep
 // window cut through it. The water shows through the window. It is redrawn whenever the window
 // changes size, and it tells the page where the window is (--ot, --or, --ob, --ol).
 
@@ -37,6 +37,7 @@ const stone = (() => {
   const broad = [layer(4, 4), layer(8, 8), layer(16, 16)];
   const fine = [layer(64, 64), layer(128, 128)];
   const grain = [layer(6, 96), layer(12, 192)];  // streaks left by the wooden boards it was cast in
+  const tint = layer(5, 5), wash = layer(3, 24);  // old water stains, darker and warmer
   const tile = document.createElement('canvas');
   tile.width = tile.height = TILE;
   const g = tile.getContext('2d');
@@ -45,13 +46,15 @@ const stone = (() => {
     const n = broad[0](x, y) * 0.5 + broad[1](x, y) * 0.3 + broad[2](x, y) * 0.2;
     const f = fine[0](x, y) * 0.6 + fine[1](x, y) * 0.4;
     const s = grain[0](x, y) * 0.6 + grain[1](x, y) * 0.4;
-    let k = 0.84 + (n - 0.5) * 0.42 + (f - 0.5) * 0.14 + (s - 0.5) * 0.14;
-    if (r() < 0.006) k *= 0.62 + r() * 0.2;      // small air pits
-    else if (r() < 0.004) k *= 1.12;             // bright grains of sand
+    let k = 0.8 + (n - 0.5) * 0.5 + (f - 0.5) * 0.2 + (s - 0.5) * 0.12;
+    if (r() < 0.014) k *= 0.5 + r() * 0.25;      // air pits, opened up by the years
+    else if (r() < 0.006) k *= 1.15;             // bright grains of sand
+    const stain = Math.max(0, wash(x, y) * 0.6 + tint(x, y) * 0.4 - 0.45) * 1.6;
+    k *= 1 - stain * 0.3;
     const i = (y * TILE + x) * 4;
-    img.data[i] = Math.min(255, 176 * k);
-    img.data[i + 1] = Math.min(255, 136 * k);
-    img.data[i + 2] = Math.min(255, 94 * k);
+    img.data[i] = Math.min(255, (150 + stain * 6) * k);
+    img.data[i + 1] = Math.min(255, (146 - stain * 2) * k);
+    img.data[i + 2] = Math.min(255, (138 - stain * 14) * k);
     img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
@@ -64,7 +67,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 function shape(w, h) {
   const s = Math.min(w, h);
-  const lean = clamp(w * 0.045, 12, 110);          // how far the top corners stand in from the bottom ones
+  const lean = 0;                                   // straight sides
   const top = Math.round(clamp(h * 0.075, 34, 118));
   const bottom = Math.round(clamp(h * 0.062, 28, 96));
   const side = clamp(w * 0.034 + 8, 18, 92);       // width of the side posts, across the face
@@ -96,11 +99,6 @@ function draw(f) {
   const backHole = [[K.left, K.top], [K.right, K.top], [K.right, K.bottom], [K.left, K.bottom]];
   const facePath = () => { poly(slab); hole.slice().reverse().forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
 
-  // beyond the slab's slanted sides, the dark of the room
-  ctx.fillStyle = '#140d07';
-  poly([[0, 0], [lean + 1, 0], [0, h]]); ctx.fill();
-  poly([[w, 0], [w - lean - 1, 0], [w, h]]); ctx.fill();
-
   // shadow the slab throws into the window, onto the water
   ctx.save();
   poly(backHole); ctx.clip();
@@ -111,10 +109,10 @@ function draw(f) {
 
   // the window's four inner faces: the underside in shade, the sill catching light
   const reveals = [
-    {pts: [F.tl, F.tr, [K.right, K.top], [K.left, K.top]], shade: 'rgba(28, 16, 6, .5)', deep: 'rgba(20, 10, 2, .35)', from: [0, F.tl[1]], to: [0, K.top]},
-    {pts: [F.tl, [K.left, K.top], [K.left, K.bottom], F.bl], shade: 'rgba(255, 228, 185, .05)', deep: 'rgba(30, 18, 6, .3)', from: [F.bl[0], 0], to: [K.left, 0]},
-    {pts: [F.tr, F.br, [K.right, K.bottom], [K.right, K.top]], shade: 'rgba(30, 18, 6, .28)', deep: 'rgba(22, 12, 4, .4)', from: [F.br[0], 0], to: [K.right, 0]},
-    {pts: [F.bl, [K.left, K.bottom], [K.right, K.bottom], F.br], shade: 'rgba(255, 232, 190, .14)', deep: 'rgba(40, 24, 8, .2)', from: [0, F.bl[1]], to: [0, K.bottom]},
+    {pts: [F.tl, F.tr, [K.right, K.top], [K.left, K.top]], shade: 'rgba(22, 20, 17, .5)', deep: 'rgba(16, 14, 12, .35)', from: [0, F.tl[1]], to: [0, K.top]},
+    {pts: [F.tl, [K.left, K.top], [K.left, K.bottom], F.bl], shade: 'rgba(235, 232, 225, .05)', deep: 'rgba(24, 21, 18, .3)', from: [F.bl[0], 0], to: [K.left, 0]},
+    {pts: [F.tr, F.br, [K.right, K.bottom], [K.right, K.top]], shade: 'rgba(24, 21, 18, .28)', deep: 'rgba(18, 16, 14, .4)', from: [F.br[0], 0], to: [K.right, 0]},
+    {pts: [F.bl, [K.left, K.bottom], [K.right, K.bottom], F.br], shade: 'rgba(235, 232, 225, .14)', deep: 'rgba(30, 27, 24, .2)', from: [0, F.bl[1]], to: [0, K.bottom]},
   ];
   for (const v of reveals) {
     poly(v.pts);
@@ -129,13 +127,13 @@ function draw(f) {
   facePath();
   ctx.fillStyle = pattern; ctx.fill('evenodd');
   const light = ctx.createLinearGradient(0, 0, w, h);
-  light.addColorStop(0, 'rgba(255, 236, 200, .08)');
+  light.addColorStop(0, 'rgba(235, 232, 225, .08)');
   light.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
-  light.addColorStop(1, 'rgba(30, 18, 6, .16)');
+  light.addColorStop(1, 'rgba(24, 21, 18, .16)');
   ctx.fillStyle = light; ctx.fill('evenodd');
-  const edge = ctx.createLinearGradient(0, 0, lean + f.side * 1.6, 0);   // the left post turns slightly away
-  edge.addColorStop(0, 'rgba(30, 18, 6, .28)'); edge.addColorStop(1, 'rgba(30, 18, 6, 0)');
-  ctx.fillStyle = edge; ctx.fill('evenodd');
+  const damp = ctx.createLinearGradient(0, h, 0, h - (h - F.bl[1]) * 1.6);   // grime rising from the floor
+  damp.addColorStop(0, 'rgba(38, 34, 28, .38)'); damp.addColorStop(1, 'rgba(38, 34, 28, 0)');
+  ctx.fillStyle = damp; ctx.fill('evenodd');
 
   // seams between the boards of the mould, across the face and down the side faces of the window
   ctx.save();
@@ -143,18 +141,22 @@ function draw(f) {
   const board = clamp(s * 0.05, 16, 46);
   for (let y = board * (0.4 + r() * 0.6); y < h; y += board * (0.8 + r() * 0.4)) {
     const a = 0.05 + r() * 0.16;
-    ctx.fillStyle = `rgba(52, 34, 18, ${a})`; ctx.fillRect(0, Math.round(y), w, 1);
-    ctx.fillStyle = `rgba(255, 236, 200, ${a * 0.45})`; ctx.fillRect(0, Math.round(y) + 1, w, 1);
+    ctx.fillStyle = `rgba(40, 36, 30, ${a})`; ctx.fillRect(0, Math.round(y), w, 1);
+    ctx.fillStyle = `rgba(235, 232, 225, ${a * 0.45})`; ctx.fillRect(0, Math.round(y) + 1, w, 1);
   }
   // the joint where the lintel was poured on the posts
-  ctx.fillStyle = 'rgba(48, 30, 14, .45)'; ctx.fillRect(0, F.tl[1] - 1, w, 1.5);
+  ctx.fillStyle = 'rgba(40, 36, 30, .45)'; ctx.fillRect(0, F.tl[1] - 1, w, 1.5);
   ctx.restore();
 
   // holes left by the ties that held the mould together
   const tieR = clamp(s * 0.0042, 1.6, 3.6);
   const tie = (x, y) => {
-    ctx.beginPath(); ctx.arc(x, y + tieR * 0.35, tieR * 1.05, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 236, 200, .22)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(x, y, tieR, 0, Math.PI * 2); ctx.fillStyle = 'rgba(40, 24, 10, .8)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y + tieR * 0.35, tieR * 1.05, 0, Math.PI * 2); ctx.fillStyle = 'rgba(235, 232, 225, .22)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, tieR, 0, Math.PI * 2); ctx.fillStyle = 'rgba(30, 26, 22, .85)'; ctx.fill();
+    // rust bleeding down from the old steel tie
+    const run = tieR * (2 + r() * 9), rust = ctx.createLinearGradient(0, y, 0, y + run);
+    rust.addColorStop(0, `rgba(118, 66, 30, ${0.1 + r() * 0.22})`); rust.addColorStop(1, 'rgba(118, 66, 30, 0)');
+    ctx.fillStyle = rust; ctx.beginPath(); ctx.ellipse(x, y + run / 2, tieR * (0.4 + r() * 0.5), run / 2, 0, 0, Math.PI * 2); ctx.fill();
   };
   const across = Math.max(2, Math.round(w / 300));
   for (const y of [F.tl[1] * 0.3, F.tl[1] * 0.78, h - (h - F.bl[1]) * 0.7, h - (h - F.bl[1]) * 0.25]) {
@@ -178,7 +180,7 @@ function draw(f) {
       const a = r() * Math.PI / 2;
       const x = cx + Math.cos(a) * d * dx, y = cy + Math.sin(a) * d * dy;
       const size = (1 - d / reach) * clamp(s * 0.004, 1, 3.5) * (0.4 + r());
-      ctx.fillStyle = r() < 0.55 ? `rgba(60, 38, 18, ${0.12 + r() * 0.2})` : `rgba(255, 236, 200, ${0.1 + r() * 0.18})`;
+      ctx.fillStyle = r() < 0.55 ? `rgba(40, 36, 30, ${0.12 + r() * 0.2})` : `rgba(235, 232, 225, ${0.1 + r() * 0.18})`;
       ctx.beginPath();
       for (let k = 0; k < 5; k++) {
         const t = k / 5 * Math.PI * 2, q = size * (0.6 + r() * 0.6);
@@ -188,15 +190,61 @@ function draw(f) {
     }
   };
   ctx.save(); facePath(); ctx.clip('evenodd');
+  // rain stains running down from every ledge
+  for (const [x0, x1, y0] of [[0, w, 0], [F.bl[0], F.br[0], F.bl[1]]]) {
+    for (let x = x0; x < x1; x += 3 + r() * 14) {
+      const len = (y0 ? h - y0 : F.tl[1]) * (0.3 + r() * 0.9), wide = 1 + r() * clamp(s * 0.012, 2, 9);
+      const g = ctx.createLinearGradient(0, y0, 0, y0 + len);
+      g.addColorStop(0, `rgba(36, 32, 26, ${0.05 + r() * 0.12})`); g.addColorStop(1, 'rgba(36, 32, 26, 0)');
+      ctx.fillStyle = g; ctx.fillRect(x, y0, wide, len);
+    }
+  }
+  for (const x of [F.tl[0], F.tr[0]]) {        // and down the posts below the corners of the window
+    for (let k = 0; k < 6; k++) {
+      const xx = x + (r() - 0.5) * f.side * 1.4, len = (F.bl[1] - F.tl[1]) * (0.2 + r() * 0.6);
+      const g = ctx.createLinearGradient(0, F.tl[1], 0, F.tl[1] + len);
+      g.addColorStop(0, `rgba(36, 32, 26, ${0.06 + r() * 0.1})`); g.addColorStop(1, 'rgba(36, 32, 26, 0)');
+      ctx.fillStyle = g; ctx.fillRect(xx, F.tl[1], 1 + r() * 5, len);
+    }
+  }
+  // hairline cracks
+  const crack = (x, y, dx, dy, len) => {
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let t = 0; t < len; t += 4 + r() * 6) {
+      x += dx * 6 + (r() - 0.5) * 6; y += dy * 6 + (r() - 0.5) * 6; ctx.lineTo(x, y);
+      if (r() < 0.06) crack(x, y, dx + (r() - 0.5), dy + (r() - 0.5), len * 0.3);
+    }
+    ctx.strokeStyle = 'rgba(24, 21, 18, .7)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.translate(0, 1); ctx.strokeStyle = 'rgba(235, 230, 220, .12)'; ctx.stroke(); ctx.translate(0, -1);
+  };
+  crack(F.tl[0], F.tl[1], -0.7, -0.7, s * 0.09);
+  crack(F.tr[0], F.tl[1], 0.6, -0.8, s * 0.07);
+  crack(F.bl[0], F.bl[1], -0.6, 0.8, s * 0.06);
+  crack(F.br[0], F.br[1], 0.7, 0.7, s * 0.08);
+  crack(w * (0.3 + r() * 0.4), 0, (r() - 0.5) * 0.4, 1, F.tl[1] * 0.8);
+  // broken bits all along the edges
+  const nick = (x, y) => {
+    const size = clamp(s * 0.004, 1, 3.5) * (0.4 + r() * 1.1);
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const t = k / 6 * Math.PI * 2, q = size * (0.5 + r() * 0.7);
+      k ? ctx.lineTo(x + Math.cos(t) * q, y + Math.sin(t) * q) : ctx.moveTo(x + Math.cos(t) * q, y + Math.sin(t) * q);
+    }
+    ctx.fillStyle = `rgba(205, 200, 192, ${0.12 + r() * 0.2})`; ctx.fill();   // broken face, paler than the skin
+    ctx.strokeStyle = `rgba(30, 27, 24, ${0.15 + r() * 0.2})`; ctx.lineWidth = 0.8; ctx.stroke();
+  };
+  const along = (ax, ay, bx, by) => { const n = Math.hypot(bx - ax, by - ay) / 18; for (let k = 0; k < n; k++) if (r() < 0.45) { const t = r(); nick(ax + (bx - ax) * t, ay + (by - ay) * t); } };
+  along(...F.tl, ...F.tr); along(...F.bl, ...F.br); along(...F.tl, ...F.bl); along(...F.tr, ...F.br);
+  along(0, 0, w, 0); along(0, h, w, h); along(0, 0, 0, h); along(w, 0, w, h);
   chip(lean + 2, 2, 1, 1); chip(w - lean - 2, 2, -1, 1); chip(2, h - 2, 1, -1); chip(w - 2, h - 2, -1, -1);
   ctx.restore();
 
   // crisp edges: light along the front of the window, dark where it meets the back
   ctx.lineWidth = 1;
-  poly(hole); ctx.strokeStyle = 'rgba(255, 238, 205, .3)'; ctx.stroke();
-  poly(backHole); ctx.strokeStyle = 'rgba(16, 9, 3, .55)'; ctx.stroke();
+  poly(hole); ctx.strokeStyle = 'rgba(235, 232, 225, .3)'; ctx.stroke();
+  poly(backHole); ctx.strokeStyle = 'rgba(14, 12, 10, .55)'; ctx.stroke();
   ctx.beginPath(); ctx.moveTo(lean, 0); ctx.lineTo(0, h); ctx.moveTo(w - lean, 0); ctx.lineTo(w, h);
-  ctx.strokeStyle = 'rgba(20, 12, 4, .6)'; ctx.stroke();
+  ctx.strokeStyle = 'rgba(16, 14, 12, .6)'; ctx.stroke();
 }
 
 function layout() {
