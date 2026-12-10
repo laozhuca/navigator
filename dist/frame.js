@@ -289,9 +289,53 @@ function draw(f) {
   chip(lean + 2, 2, 1, 1); chip(w - lean - 2, 2, -1, 1); chip(2, h - 2, 1, -1); chip(w - 2, h - 2, -1, -1);
   ctx.restore();
 
+  // the window's inner faces have weathered too
+  ctx.save();
+  ctx.beginPath();
+  hole.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.rect(K.left, K.top, K.right - K.left, K.bottom - K.top);
+  ctx.clip('evenodd');
+  const D = f.depth;
+  const inner = [   // each face: from its front edge to its back edge
+    [F.tl, F.tr, [K.left, K.top], [K.right, K.top]],
+    [F.bl, F.br, [K.left, K.bottom], [K.right, K.bottom]],
+    [F.tl, F.bl, [K.left, K.top], [K.left, K.bottom]],
+    [F.tr, F.br, [K.right, K.top], [K.right, K.bottom]],
+  ];
+  for (const [a, b, c, d] of inner) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const at = (t, u) => [a[0] + (b[0] - a[0]) * t + ((c[0] + (d[0] - c[0]) * t) - (a[0] + (b[0] - a[0]) * t)) * u,
+                          a[1] + (b[1] - a[1]) * t + ((c[1] + (d[1] - c[1]) * t) - (a[1] + (b[1] - a[1]) * t)) * u];
+    for (let k = 0, n = len / 40; k < n; k++) {             // grime and lichen
+      const [x, y] = at(r(), r());
+      r() < 0.7 ? blot(x, y, D * (0.4 + r() * 1.4), `rgba(30, 27, 23, ${0.1 + r() * 0.18})`)
+                : blot(x, y, D * (0.1 + r() * 0.25), `rgba(38, 44, 30, ${0.2 + r() * 0.3})`);
+    }
+    for (let k = 0, n = len / 26; k < n; k++) {             // its front edge, knocked about
+      if (r() < 0.3) continue;
+      const [x, y] = at(r(), r() * 0.25);
+      spall(x, y, D * (0.15 + Math.pow(r(), 2) * 0.55));
+    }
+    for (let k = 0, n = len / 60; k < n; k++) {             // pieces gone from the middle of the face
+      const [x, y] = at(r(), 0.3 + r() * 0.5);
+      spall(x, y, D * (0.12 + r() * 0.3));
+    }
+    for (let k = 0, n = len / 30; k < n; k++) {             // and where it meets the back
+      const [x, y] = at(r(), 0.85 + r() * 0.15);
+      nick(x, y);
+    }
+    for (let k = 0, n = len / 300; k < n; k++) {            // hairline cracks running in from the front
+      const [x, y] = at(r(), 0);
+      const [x2, y2] = at(0.5, 1), [x1, y1] = at(0.5, 0), dl = Math.hypot(x2 - x1, y2 - y1) || 1;
+      crack(x, y, (x2 - x1) / dl + (r() - 0.5) * 0.6, (y2 - y1) / dl + (r() - 0.5) * 0.6, D * (0.6 + r() * 0.8));
+    }
+  }
+  for (const p of [F.tl, F.tr, F.bl, F.br]) spall(p[0], p[1], D * (0.5 + r() * 0.5));   // the window's corners
+  ctx.restore();
+
   // crisp edges: light along the front of the window, dark where it meets the back
   ctx.lineWidth = 1;
-  poly(hole); ctx.strokeStyle = 'rgba(235, 232, 225, .3)'; ctx.stroke();
+  poly(hole); ctx.strokeStyle = 'rgba(235, 232, 225, .1)'; ctx.stroke();
   poly(backHole); ctx.strokeStyle = 'rgba(14, 12, 10, .55)'; ctx.stroke();
   ctx.beginPath(); ctx.moveTo(lean, 0); ctx.lineTo(0, h); ctx.moveTo(w - lean, 0); ctx.lineTo(w, h);
   ctx.strokeStyle = 'rgba(16, 14, 12, .6)'; ctx.stroke();
