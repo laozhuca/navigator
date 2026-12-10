@@ -22,6 +22,8 @@ const MURK = 0.46;      // fog density: thicker than the swim test, as asked
 // test, so the water looks as murky as it does there.
 const CLOSE = new THREE.Vector3(0, -0.25, -4.2);
 
+const MODEL_BYTES = 13075324;   // creature.glb, unpacked
+
 export function createScene(canvas, onProgress = () => {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
@@ -282,7 +284,12 @@ export function createScene(canvas, onProgress = () => {}) {
       // compile the shaders now rather than on the first frame it is seen
       renderer.compile(scene, camera);
       resolve();
-    }, event => { if (event.total) onProgress(event.loaded / event.total); }, reject);
+    }, event => {
+      // the server may send it compressed: then the total is the smaller, packed size
+      // while the count is of unpacked bytes, so measure against whichever is larger
+      const total = Math.max(event.total || 0, MODEL_BYTES);
+      onProgress(Math.min(1, event.loaded / total));
+    }, reject);
   });
 
   // ---------- behaviour ----------
