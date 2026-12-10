@@ -339,8 +339,6 @@ export function createScene(canvas, onProgress = () => {}) {
     composer.setSize(w, h);
     bloom.setSize(w, h);
     camera.aspect = w / h;
-    // on narrow screens pull back so the creature still fits
-    camera.fov = w / h < 0.8 ? 56 : 40;
     camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(canvas);
