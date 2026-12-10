@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=13';
-import * as sand from './sand.js?v=10';
+import * as sand from './sand.js?v=11';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -137,7 +137,7 @@ async function showAnswer(text, hold = readingTime(text)) {
   skip?.();
   await sand.ready;
   // whatever is still on screen crumbles away first
-  sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.4});
+  sand.scatter(reply.children, {sweep: 0.4});
   // The whole answer forms out of the dust, the upwind edge first.
   reply.replaceChildren(...splitWords(text).map(part => {
     const span = document.createElement('span');
@@ -147,7 +147,7 @@ async function showAnswer(text, hold = readingTime(text)) {
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
-  await sand.gather(spans, {sweep: 1.1, glyphs: true});
+  await sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true});
   if (mine !== shownAt) return;
   // A click or a key press lets it go sooner.
   await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
@@ -260,7 +260,7 @@ form.addEventListener('submit', async event => {
   // a previous answer still showing crumbles away
   shownAt++;
   skip?.();
-  sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.5});
+  sand.scatter(reply.children, {sweep: 0.5});
 
   // It swims up while the answer forms, and once it reaches the front of the
   // screen it carries on, curving slowly off sideways. The answer appears as
