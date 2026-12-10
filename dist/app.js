@@ -1,4 +1,4 @@
-import {createScene} from './scene.js?v=7';
+import {createScene} from './scene.js?v=8';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -236,7 +236,7 @@ form.addEventListener('submit', async event => {
   // it arrives and stays to be read after it has gone.
   approachSound();
   const answer = getAnswer(text).catch(() => 'The thought was lost in the silt. Ask again.');
-  await water.summon();
+  await Promise.race([water.summon(), wait(14000)]);
   water.release();
   leaveSound();
   const words = await answer;

@@ -232,6 +232,7 @@ export function createScene(canvas, onProgress = () => {}) {
   const TURN = 0.18;        // fastest turn, radians per second
   let state = 'hiding';
   let arrive = null, gone = null;
+  let nearest = Infinity, summonedAt = 0;
   const pos = rig.position;
   const goal = new THREE.Vector3();
   const look = new THREE.Quaternion(), m4 = new THREE.Matrix4(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -254,6 +255,8 @@ export function createScene(canvas, onProgress = () => {}) {
     }
     state = 'coming';
     goal.copy(CLOSE);
+    nearest = Infinity;
+    summonedAt = t;
     return new Promise(resolve => { arrive = resolve; });
   }
   function release() {
@@ -296,7 +299,15 @@ export function createScene(canvas, onProgress = () => {}) {
 
     if (state === 'hiding' && dist < 1.2) wanderPoint();
     // it does not stop in front of you: reaching the front, it moves on
-    if (state === 'coming' && dist < 0.6) { arrive?.(); arrive = null; }
+    // Turning slowly, it can miss the exact spot and circle it, so it also
+    // counts as arrived once it has come near and starts drifting away again,
+    // or after 12 seconds whatever happens. It always swims for at least
+    // 3 seconds first, so a creature already passing still turns your way.
+    if (state === 'coming') {
+      nearest = Math.min(nearest, dist);
+      const since = t - summonedAt;
+      if (since > 12 || (since > 3 && (dist < 1.2 || (nearest < 3 && dist > nearest + 0.3)))) { arrive?.(); arrive = null; }
+    }
     if (state === 'leaving' && offScreen()) {
       state = 'hiding';
       pos.set((Math.random() - .5) * 8, -0.5, -12);
