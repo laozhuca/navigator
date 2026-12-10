@@ -193,12 +193,14 @@ function erode(copy, timing, wind) {
 }
 
 // ---------- text coming: it forms out of dust ----------
-// The fade-out played backwards: one build for all the elements together.
-// Each grain follows a real path of loose dust on the current, simulated
-// forwards from its cell and then played in reverse, so the dust streams
-// in exactly as it streams out, and the cell appears as the grain lands.
+// Exactly the fade-out run backwards. The text's disintegration is worked
+// out in full first (when each cell comes loose, and the whole flight of
+// its grain on the current), then played in reverse: faint ash far
+// downwind brightens to gold as it flies back, and each cell reappears the
+// moment its grain lands. Played a little faster than the fade-out.
 // Resolves once the page's own text has taken over.
-const PATH = 14;   // samples along each grain's path
+const PATH = 24;      // samples along each grain's flight
+const SPEED = 1.25;   // how much faster than the fade-out
 export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
   elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
   const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
@@ -209,36 +211,39 @@ export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
   if (!copy) { show(); return Promise.resolve(); }
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
-  const span = Math.max(1, right - left);
-  // the mirror of erosion: the upwind edge forms first, along a ragged front
-  const lead = 0.8;   // time for the first grains to arrive
-  const timing = (x, y) => {
-    const u = wind.dir > 0 ? (x - left) / span : (right - x) / span;
-    return lead + sweep * u + 0.55 * ragged(x, y, wind.seed) + Math.random() * 0.05;
-  };
-  const cells = cellsOf(copy, timing);
+  // the disintegration, as scatter would run it
+  const cells = cellsOf(copy, erosion(left, right, sweep, wind));
+  const solid = cells.filter(c => c.a > 50).length;
+  const share = Math.min(0.85, BUDGET / Math.max(1, solid));
+  const flights = [];
+  let end = 0;
+  for (const cell of cells) {
+    end = Math.max(end, cell.t);
+    if (cell.a <= 50 || Math.random() >= share) continue;
+    const g = loose(cell.pageX, cell.pageY, wind, cell.a);
+    const path = new Float32Array(PATH * 2);
+    const steps = PATH - 1, dt = g.life / steps;
+    for (let i = 0; i <= steps; i++) {
+      path[i * 2] = g.x; path[i * 2 + 1] = g.y;
+      step(g, dt);
+    }
+    g.path = path;
+    flights.push([cell, g]);
+    end = Math.max(end, cell.t + g.life);
+  }
+  // ...and backwards: what happened at time t now happens at end - t
+  for (const cell of cells) cell.t = (end - cell.t) / SPEED;
+  cells.sort((p, q) => p.t - q.t);
   const build = document.createElement('canvas');
   build.width = copy.img.width;
   build.height = copy.img.height;
   return new Promise(resolve => {
     const job = {mode: 'in', elements, copy, build, bg: build.getContext('2d'), cells, next: 0, age: 0,
       done: () => { show(); resolve(); }, cancel: resolve};
-    const solid = cells.filter(c => c.a > 50).length;
-    const share = Math.min(0.85, BUDGET / Math.max(1, solid));
-    for (const cell of cells) {
-      if (cell.a <= 50 || Math.random() >= share) continue;
-      const g = loose(cell.pageX, cell.pageY, wind, cell.a);
-      const travel = Math.min(cell.t, 0.55 + Math.random() * 0.6);
-      // simulate it leaving, forwards from the cell
-      const path = new Float32Array(PATH * 2);
-      const steps = PATH - 1, dt = travel / steps;
-      for (let i = 0; i <= steps; i++) {
-        path[i * 2] = g.x; path[i * 2 + 1] = g.y;
-        step(g, dt);
-      }
-      g.mode = 2; g.job = job; g.path = path; g.travel = travel; g.age = 0;
-      g.from = cell.t - travel; g.until = cell.t;
-      g.life = travel / 0.8;   // so it arrives in full gold, faint at the far end
+    for (const [cell, g] of flights) {
+      g.mode = 2; g.job = job; g.clock = 0;
+      g.until = cell.t;                         // lands as its cell reappears
+      g.from = cell.t - g.life / SPEED;         // the far end of its flight
       addGrain(g);
     }
     jobs.push(job);
@@ -336,18 +341,18 @@ function frame(now) {
       const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
       draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), fade * g.alpha);
     } else {
-      g.clock = (g.clock || 0) + dt;
+      g.clock += dt;
       if (g.clock >= g.until || g.job.cancelled) continue;
       if (g.clock < g.from) { grains[alive++] = g; continue; }
-      // where it would be this long after leaving its cell, played backwards
-      const p = g.until - g.clock;                       // time left before it lands
-      const f = (p / g.travel) * (PATH - 1), i = Math.min(PATH - 2, f | 0), r = f - i;
+      // how far into its flight it would be, in the fade-out
+      const flown = Math.min(g.life, (g.until - g.clock) * SPEED);
+      const f = (flown / g.life) * (PATH - 1), i = Math.min(PATH - 2, f | 0), r = f - i;
       g.x = g.path[i * 2] + (g.path[i * 2 + 2] - g.path[i * 2]) * r;
       g.y = g.path[i * 2 + 1] + (g.path[i * 2 + 3] - g.path[i * 2 + 1]) * r;
-      g.angle -= g.spin * dt;
-      const k = p / g.life;
+      g.angle = g.spin * flown;
+      const k = flown / g.life;
       const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
-      draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), Math.min(1, fade) * g.alpha);
+      draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), fade * g.alpha);
     }
     grains[alive++] = g;
   }
