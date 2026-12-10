@@ -16,7 +16,7 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 // Water, light and creature exactly as in the swim test.
-const MURK = 0.38;      // fog density
+const MURK = 0.46;      // fog density: thicker than the swim test, as asked
 // Where it stops: 4.2 away, the closest it ever comes to the camera in the swim
 // test, so the water looks as murky as it does there.
 const CLOSE = new THREE.Vector3(0, -0.25, -4.2);
@@ -265,11 +265,11 @@ export function createScene(canvas, onProgress = () => {}) {
     uniforms.uTime.value = t;
 
     // steering: accelerate toward the goal, slowing down to arrive
-    const cruise = state === 'hiding' ? 0.35 : state === 'coming' ? 1.9 : state === 'leaving' ? 1.4 : 0;
+    const cruise = state === 'hiding' ? 0.22 : state === 'coming' ? 1.1 : state === 'leaving' ? 0.85 : 0;
     tmp.copy(goal).sub(pos);
     const dist = tmp.length();
     const want = tmp.normalize().multiplyScalar(cruise * Math.min(1, dist / 1.6));
-    vel.lerp(want, Math.min(1, dt * 1.2));
+    vel.lerp(want, Math.min(1, dt * 0.8));
     pos.addScaledVector(vel, dt);
     const speed = vel.length();
 
@@ -292,7 +292,7 @@ export function createScene(canvas, onProgress = () => {}) {
     if (state === 'facing' && arrive && rig.quaternion.angleTo(look) < 0.08) { arrive(); arrive = null; }
 
     // paddle faster when swimming hard, gently when hovering
-    const rate = 1.6 + speed * 2.6;
+    const rate = 1.3 + speed * 2.2;
     uniforms.uStrokeT.value += dt * rate;
     uniforms.uStroke.value = THREE.MathUtils.lerp(uniforms.uStroke.value, state === 'facing' ? 0.45 : 1, dt * 2);
 
