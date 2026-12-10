@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=19';
-import * as sand from './sand.js?v=20';
+import * as sand from './sand.js?v=21';
 import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=6';
 
 const input = document.querySelector('#prompt');
@@ -148,11 +148,11 @@ async function showAnswer(text, chant = null) {
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
   window.__navigator.chant = chant;
-  try {
-    sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true, beats: chant?.notes ? chant : null});
-  } finally {
-    chant?.start();
-  }
+  // the chant starts as the glyphs start to form (once they are ready), and
+  // not at all if a newer question has come meanwhile
+  let started = false;
+  const begin = () => { if (!started && mine === shownAt) { started = true; chant?.start(); } };
+  sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true, beats: chant?.notes ? chant : null, onStart: begin}).catch(begin);
   await typed;
   if (mine !== shownAt) return;
   skip = null;
