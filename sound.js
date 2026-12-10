@@ -184,7 +184,9 @@ export async function planChant(text) {
   const lines = clips.filter(c => c.kind === 'line');
   const ends = clips.filter(c => c.kind === 'end');
   const words = text.split(/\s+/).filter(Boolean).length;
-  const count = Math.max(1, Math.min(4, Math.round(words / 12) + 1));
+  // short answers get one phrase, longer ones two: never much over ten
+  // seconds, so the glyphs (formed in time with it) never keep you waiting
+  const count = words <= 14 ? 1 : 2;
   const pick = [];
   for (let i = 0; i < count; i++) {
     const fresh = lines.filter(c => !recent.includes(c.file) && !pick.includes(c));
@@ -194,7 +196,7 @@ export async function planChant(text) {
     recent.push(clip.file);
   }
   while (recent.length > 8) recent.shift();
-  if (random() < 0.6) pick.push(ends[Math.floor(random() * ends.length)]);
+  if (count === 1 && random() < 0.6) pick.push(ends[Math.floor(random() * ends.length)]);
   // a little lower or higher each time, never far from its own deep voice
   const rate = 2 ** ([-1, -0.5, 0, 0, 0.5][Math.floor(random() * 5)] / 12);
 
