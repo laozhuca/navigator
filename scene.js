@@ -280,7 +280,7 @@ export function createScene(canvas, onProgress = () => {}) {
   pos.set(4, -0.5, -11);
   wanderPoint();
 
-  let belly = 0, leftAt = 0, roll = 0;
+  let attitude = 0, leftAt = 0, roll = 0, rollVel = 0, rollDir = 0, rollAim = 0;
   const toCamera = new THREE.Vector3();
   function summon() {
     // Out in the murk it cannot be seen, so a far-off creature starts its
@@ -300,9 +300,12 @@ export function createScene(canvas, onProgress = () => {}) {
   }
   function release() {
     state = 'leaving';
-    // most times, as it goes, it rolls lazily to show you its belly
-    belly = Math.random() < 0.8 ? 0.8 + Math.random() * 0.2 : 0;
+    // As it goes it rolls lazily onto one side, its belly or its back,
+    // each as likely as the others. Which way it rolls is then kept.
+    attitude = [0, Math.PI / 2, -Math.PI / 2, Math.PI][Math.floor(Math.random() * 4)] + (Math.random() - .5) * 0.5;
     leftAt = t;
+    rollAim = roll;
+    rollDir = 0;
     // a random direction across the screen, and a little deeper
     const a = Math.random() * Math.PI * 2;
     goal.set(CLOSE.x + Math.cos(a) * 10, CLOSE.y + Math.sin(a) * 7, CLOSE.z - 1.5 - Math.random() * 1.5);
@@ -313,12 +316,20 @@ export function createScene(canvas, onProgress = () => {}) {
     ndc.copy(pos).project(camera);
     return Math.abs(ndc.x) > 1.6 || Math.abs(ndc.y) > 1.6 || pos.distanceTo(camera.position) > 9;
   }
+  // Out of sight: deep in the murk (the fog hides it entirely past ~6),
+  // outside the view, or behind the camera. Only then may it hurry.
+  function unseen() {
+    ndc.copy(pos).project(camera);
+    return pos.distanceTo(camera.position) > 6.5 || Math.abs(ndc.x) > 1.25 || Math.abs(ndc.y) > 1.25 || ndc.z > 1;
+  }
 
   let t = 0, last = performance.now();
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     t += dt;
+    const hidden = unseen();
+    const boost = hidden ? 4 : 1;
     uniforms.uTime.value = t;
 
     tmp.copy(goal).sub(pos);
@@ -329,14 +340,16 @@ export function createScene(canvas, onProgress = () => {}) {
     else m4.lookAt(goal, pos, up);
     look.setFromRotationMatrix(m4);
     const angle = rig.quaternion.angleTo(look);
-    rig.quaternion.rotateTowards(look, Math.min(TURN, angle * 0.35) * dt);
+    rig.quaternion.rotateTowards(look, Math.min(TURN * boost, angle * (hidden ? 1 : 0.35)) * dt);
 
     // swim forward along the head; slower while still turning, slowing to arrive
     const cruise = state === 'hiding' ? 0.15 : state === 'coming' ? 0.77 : state === 'leaving' ? 0.6 : 0;
     fwd.set(0, 0, 1).applyQuaternion(rig.quaternion);
     const aligned = THREE.MathUtils.clamp((fwd.dot(tmp.normalize()) + 0.3) / 1.3, 0, 1);
-    const want = cruise * aligned;
-    speed = THREE.MathUtils.lerp(speed, want, Math.min(1, dt * 0.6));
+    // unseen and not coming towards you, it may hurry back to its place
+    const hurry = hidden && state !== 'coming' ? 2.5 : 1;
+    const want = cruise * aligned * hurry;
+    speed = THREE.MathUtils.lerp(speed, want, Math.min(1, dt * 0.6 * hurry));
     pos.addScaledVector(fwd, speed * dt);
 
     if (state === 'hiding' && dist < 1.2) wanderPoint();
@@ -364,18 +377,29 @@ export function createScene(canvas, onProgress = () => {}) {
 
     body.position.y = Math.sin(t * 1.6) * 0.05;
     body.rotation.x = Math.sin(t * 1.6 + 0.8) * 0.05;
-    // Rolling to show the belly: the roll about its own length that turns
-    // its underside (-y) towards the camera, eased in slowly after it has
-    // started to leave, and eased back out once it is out of sight.
+    // Rolling as it leaves: towards the attitude picked on release (belly,
+    // back or a side to the camera), measured against where the camera is.
+    // The roll is a gentle spring with limited acceleration, and once it has
+    // started rolling one way it never turns round and rolls the other way
+    // while you can see it. Out of sight it settles back upright, quickly.
     let rollTo = 0;
-    if (state === 'leaving' && belly) {
+    const watched = state === 'leaving' && !hidden;
+    if (watched) {
       toCamera.copy(camera.position);
       rig.worldToLocal(toCamera);
-      const target = Math.atan2(toCamera.x, -toCamera.y);
+      const a = Math.atan2(toCamera.x, -toCamera.y) + attitude;
+      rollAim += Math.atan2(Math.sin(a - rollAim), Math.cos(a - rollAim));   // keep it continuous
       const ease = THREE.MathUtils.smoothstep(t - leftAt, 0.2, 1.8);
-      rollTo = THREE.MathUtils.clamp(target, -2.6, 2.6) * belly * ease;
+      rollTo = THREE.MathUtils.clamp(rollAim, -2.6, 2.6) * ease;
     }
-    roll += THREE.MathUtils.clamp(rollTo - roll, -1.2 * dt, 1.2 * dt);   // at most ~70 degrees a second
+    const w = 0.9;
+    const acc = THREE.MathUtils.clamp(w * w * (rollTo - roll) - 2 * w * rollVel, -0.6 * boost, 0.6 * boost);
+    rollVel = THREE.MathUtils.clamp(rollVel + acc * dt, -1.2 * boost, 1.2 * boost);
+    if (watched) {
+      if (!rollDir && Math.abs(rollTo - roll) > 0.02) rollDir = Math.sign(rollTo - roll);
+      if (rollDir * rollVel < 0) rollVel = 0;
+    }
+    roll += rollVel * dt;
     body.rotation.z = roll + Math.sin(t * 1.05) * 0.04;
 
     // head: looks around while it swims, studies you while it is close
@@ -430,6 +454,8 @@ export function createScene(canvas, onProgress = () => {}) {
   return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); },
     // for tests: its roll, and how squarely its belly faces the camera (1 = straight at it)
     get roll() { return roll; },
+    get rollVel() { return rollVel; },
+    get hidden() { return unseen(); },
     get bellyFacing() {
       const down = new THREE.Vector3(0, -1, 0).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
       return down.dot(toCamera.copy(camera.position).sub(pos).normalize());
