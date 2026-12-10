@@ -181,8 +181,10 @@ export function scatterAt(text, left, middle, style) {
 function erosion(left, right, sweep, wind) {
   const span = Math.max(1, right - left);
   return (x, y) => {
-    const u = wind.dir > 0 ? (right - x) / span : (x - left) / span;   // downwind edge goes first
-    return sweep * u + 0.55 * ragged(x, y, wind.seed) + Math.random() * 0.05;
+    const u = wind.dir > 0 ? (right - x) / span : (x - left) / span;   // downwind edge tends to go first
+    // word-sized patches go in a random order, so only a loose drift remains
+    const patch = noise(x / 95, y / 55, wind.seed + 29);
+    return sweep * (0.3 * u + 0.9 * patch) + 0.45 * ragged(x, y, wind.seed) + Math.random() * 0.05;
   };
 }
 
