@@ -1,6 +1,6 @@
 import {createScene} from './scene.js?v=18';
 import * as sand from './sand.js?v=20';
-import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=4';
+import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=5';
 
 const input = document.querySelector('#prompt');
 const reply = document.querySelector('#reply');
@@ -45,7 +45,8 @@ function doneLoading(error) {
 }
 
 // ---------- sound ----------
-for (const event of ['keydown', 'pointerdown']) document.addEventListener(event, () => { unlockSound(); startAmbience(); });
+// (iPhone counts a finished tap, touchend or click, as the gesture that allows sound, not the touch starting)
+for (const event of ['keydown', 'pointerdown', 'touchend', 'click']) document.addEventListener(event, () => { unlockSound(); startAmbience(); }, {passive: true});
 const soundButton = document.querySelector('#sound');
 function showSound() {
   soundButton.setAttribute('aria-pressed', String(!muted));
