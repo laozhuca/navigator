@@ -12,7 +12,7 @@
 //   scatter(elements)           the elements' text disintegrates
 //   scatterAt(text, x, middle)  the same for text drawn at a place (deleted letters)
 
-import {drawGlyph, drawLetter} from './glyphs.js?v=2';
+import {drawGlyph} from './glyphs.js?v=3';
 
 const canvas = document.createElement('canvas');
 canvas.id = 'sand';
@@ -427,8 +427,7 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
     g.strokeStyle = gilded ? '#fff' : st.color;
     g.shadowColor = gilded ? 'transparent' : 'rgba(240, 190, 90, .5)';
     g.shadowBlur = gilded ? 0 : fs * 0.3;
-    // plain text, unless glyphs or gilded (gold answers use the Navigator's own capitals)
-    if (!glyphs && !gilded) { g.fillText(text, b.left - x0, baseline); return; }
+    if (!glyphs) { g.fillText(text, b.left - x0, baseline); return; }
     const cap = g.measureText('H').actualBoundingBoxAscent || fs * 0.7;
     const small = g.measureText('x').actualBoundingBoxAscent || fs * 0.55;
     const chars = [...text];
@@ -438,10 +437,7 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
       prefix += ch;
       const to = g.measureText(prefix).width;
       const cx = b.left - x0 + from, advance = to - from;
-      if (/[a-z]/i.test(ch) && !glyphs) {
-        const height = cap, width = Math.max(advance * 0.72, height * 0.5);
-        drawLetter(g, ch, cx + (advance - width) / 2, baseline, width, height, fs * 0.085);
-      } else if (/[a-z]/i.test(ch)) {
+      if (/[a-z]/i.test(ch)) {
         const height = ch === ch.toUpperCase() ? cap : small;
         const width = Math.max(advance * 0.74, height * 0.55);
         drawGlyph(g, ch, cx + (advance - width) / 2, baseline, width, height, fs * (gilded ? 0.11 : 0.075));
@@ -622,5 +618,4 @@ function hide(element) {
 
 export const ready = Promise.all([
   document.fonts?.load?.('600 30px Cinzel'),
-  document.fonts?.load?.('30px "Lexend Zetta"'),
 ]).catch(() => {});
