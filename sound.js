@@ -11,7 +11,35 @@ export function setMuted(value) {
   if (master) master.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.3);
 }
 
+// iPhone mutes Web Audio while the phone is on silent. Asking for the
+// 'playback' kind of audio (as a video player does) lets it play: newer
+// iOS has navigator.audioSession for that; on older iOS, a silent, looping
+// <audio> element started by a tap switches the page to it.
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let silent;
+function playThroughSilentSwitch() {
+  try {
+    if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; }
+  } catch {}
+  if (!apple) return;
+  if (!silent) {
+    // a quarter second of silence, as a WAV file made here
+    const rate = 8000, n = rate / 4, bytes = new DataView(new ArrayBuffer(44 + n));
+    const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'); bytes.setUint32(4, 36 + n, true); text(8, 'WAVEfmt ');
+    bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+    bytes.setUint32(24, rate, true); bytes.setUint32(28, rate, true); bytes.setUint16(32, 1, true); bytes.setUint16(34, 8, true);
+    text(36, 'data'); bytes.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) bytes.setUint8(44 + i, 128);
+    silent = new Audio(URL.createObjectURL(new Blob([bytes], {type: 'audio/wav'})));
+    silent.loop = true;
+    silent.setAttribute('playsinline', '');
+  }
+  if (silent.paused) silent.play().catch(() => {});
+}
+
 export function unlockSound() {
+  playThroughSilentSwitch();
   if (!context) {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) return;
@@ -20,7 +48,8 @@ export function unlockSound() {
     master.gain.value = muted ? 0 : 1;
     master.connect(context.destination);
   }
-  if (context.state === 'suspended') context.resume();
+  // suspended until a tap, or 'interrupted' by a call or another app
+  if (context.state !== 'running' && context.state !== 'closed') context.resume().catch(() => {});
   loadChant();   // fetch the chant as soon as sound is allowed
 }
 
