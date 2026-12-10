@@ -1,4 +1,4 @@
-import {createScene} from './scene.js?v=12';
+import {createScene} from './scene.js?v=13';
 import * as sand from './sand.js?v=3';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
