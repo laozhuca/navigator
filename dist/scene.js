@@ -209,11 +209,11 @@ export function createScene(canvas, onProgress = () => {}) {
         patchMaterial(m);
       });
       for (let i = 0; i < 2; i++) {
-        const l = new THREE.PointLight(0x2f8cff, 0, 0.6, 2);
+        const l = new THREE.PointLight(0x2f8cff, 0, 0.9, 2);
         gltf.scene.add(l); eyeLights.push(l);
       }
       gltf.scene.rotation.y = MODEL_YAW;
-      gltf.scene.scale.set(1, 1.5, 1);
+      gltf.scene.scale.set(1.5, 2.25, 1.5);   // 1.5x larger, still 1.5x taller than wide
       body.add(gltf.scene);
       // compile the shaders now rather than on the first frame it is seen
       renderer.compile(scene, camera);
@@ -224,27 +224,33 @@ export function createScene(canvas, onProgress = () => {}) {
   // ---------- behaviour ----------
   // hiding: wanders slowly through the far murk, out of sight
   // coming: swims to CLOSE; facing: turns to look at the camera, then waits
-  // leaving: swims away into the murk, then hides again
+  // leaving: swims off sideways across the view (any direction in the screen's
+  //          plane), never by turning round and swimming straight back
+  //
+  // It always swims the way its head points, and its head can only turn
+  // slowly, so every change of direction is a slow, wide curve.
+  const TURN = 0.35;        // fastest turn, radians per second
   let state = 'hiding';
   let arrive = null, gone = null;
   const pos = rig.position;
-  const vel = new THREE.Vector3();
   const goal = new THREE.Vector3();
-  const look = new THREE.Quaternion(), m4 = new THREE.Matrix4(), tmp = new THREE.Vector3();
+  const look = new THREE.Quaternion(), m4 = new THREE.Matrix4(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
+  let speed = 0;
   function wanderPoint() {
-    // somewhere far ahead in the murk, never between the camera and the creature's path
-    return goal.set((Math.random() - .5) * 10, (Math.random() - .5) * 2.4, -9 - Math.random() * 5);
+    return goal.set((Math.random() - .5) * 10, (Math.random() - .5) * 2.4, -10 - Math.random() * 5);
   }
   pos.set(4, -0.5, -11);
   wanderPoint();
 
   function summon() {
     // Out in the murk it cannot be seen, so a far-off creature starts its
-    // approach from just past the edge of sight: it always takes a few seconds.
+    // approach from just past the edge of sight, already heading this way.
     const far = pos.distanceTo(camera.position);
-    if (far > 8.5) {
-      pos.multiplyScalar(8 / far);
-      vel.copy(pos).multiplyScalar(-0.15);
+    if (far > 9) {
+      pos.multiplyScalar(8.5 / far);
+      m4.lookAt(CLOSE, pos, up);
+      rig.quaternion.setFromRotationMatrix(m4);
+      speed = 0.3;
     }
     state = 'coming';
     goal.copy(CLOSE);
@@ -252,9 +258,15 @@ export function createScene(canvas, onProgress = () => {}) {
   }
   function release() {
     state = 'leaving';
-    // leave toward a side, deeper in
-    goal.set((Math.random() < .5 ? -1 : 1) * (3 + Math.random() * 3), -0.6 + Math.random(), -12);
+    // a random direction across the screen, and a little deeper
+    const a = Math.random() * Math.PI * 2;
+    goal.set(CLOSE.x + Math.cos(a) * 10, CLOSE.y + Math.sin(a) * 7, CLOSE.z - 1.5 - Math.random() * 1.5);
     return new Promise(resolve => { gone = resolve; });
+  }
+  const ndc = new THREE.Vector3();
+  function offScreen() {
+    ndc.copy(pos).project(camera);
+    return Math.abs(ndc.x) > 1.6 || Math.abs(ndc.y) > 1.6 || pos.distanceTo(camera.position) > 9;
   }
 
   let t = 0, last = performance.now();
@@ -264,32 +276,36 @@ export function createScene(canvas, onProgress = () => {}) {
     t += dt;
     uniforms.uTime.value = t;
 
-    // steering: accelerate toward the goal, slowing down to arrive
-    const cruise = state === 'hiding' ? 0.22 : state === 'coming' ? 1.1 : state === 'leaving' ? 0.85 : 0;
     tmp.copy(goal).sub(pos);
     const dist = tmp.length();
-    const want = tmp.normalize().multiplyScalar(cruise * Math.min(1, dist / 1.6));
-    vel.lerp(want, Math.min(1, dt * 0.8));
-    pos.addScaledVector(vel, dt);
-    const speed = vel.length();
 
-    if (state === 'hiding' && dist < 1) wanderPoint();
-    if (state === 'coming' && dist < 0.3 && speed < 0.35) state = 'facing';
-    if (state === 'leaving' && (dist < 1.5 || pos.distanceTo(camera.position) > 8.5)) {
-      state = 'hiding'; wanderPoint();
+    // turn the head toward where it wants to go: slowly, easing in and out
+    if (state === 'facing') m4.lookAt(camera.position, pos, up);
+    else m4.lookAt(goal, pos, up);
+    look.setFromRotationMatrix(m4);
+    const angle = rig.quaternion.angleTo(look);
+    rig.quaternion.rotateTowards(look, Math.min(TURN, angle * 0.6) * dt);
+
+    // swim forward along the head; slower while still turning, slowing to arrive
+    const cruise = state === 'hiding' ? 0.15 : state === 'coming' ? 0.77 : state === 'leaving' ? 0.6 : 0;
+    fwd.set(0, 0, 1).applyQuaternion(rig.quaternion);
+    const aligned = THREE.MathUtils.clamp((fwd.dot(tmp.normalize()) + 0.3) / 1.3, 0, 1);
+    const arriving = state === 'coming' ? Math.min(1, dist / 1.8) : 1;
+    const want = cruise * aligned * arriving;
+    speed = THREE.MathUtils.lerp(speed, want, Math.min(1, dt * 0.6));
+    pos.addScaledVector(fwd, speed * dt);
+    // close to the stop it drifts gently onto it rather than circling
+    if (state === 'coming' && dist < 0.8) pos.lerp(goal, Math.min(1, dt * 0.5));
+
+    if (state === 'hiding' && dist < 1.2) wanderPoint();
+    if (state === 'coming' && dist < 0.3) state = 'facing';
+    if (state === 'facing' && arrive && angle < 0.25) { arrive(); arrive = null; }
+    if (state === 'leaving' && offScreen()) {
+      state = 'hiding';
+      pos.set((Math.random() - .5) * 8, -0.5, -12);
+      wanderPoint();
       gone?.(); gone = null;
     }
-
-    // heading: along the swim direction; once close, turn to face the camera
-    if (state === 'facing' || (state === 'coming' && dist < 0.9)) {
-      m4.lookAt(camera.position, pos, up);  // +Z of the rig toward the camera
-    } else if (speed > 0.02) {
-      m4.lookAt(tmp.copy(pos).add(vel), pos, up);
-    }
-    look.setFromRotationMatrix(m4);
-    // a creature this heavy turns slowly
-    rig.quaternion.slerp(look, Math.min(1, dt * (state === 'facing' ? 1.6 : state === 'leaving' ? 1.5 : 0.9)));
-    if (state === 'facing' && arrive && rig.quaternion.angleTo(look) < 0.08) { arrive(); arrive = null; }
 
     // paddle faster when swimming hard, gently when hovering
     const rate = 1.3 + speed * 2.2;
