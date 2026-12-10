@@ -12,7 +12,7 @@ document.body.append(canvas);
 const ctx = canvas.getContext('2d');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-const GOLD = ['#f6dc8c', '#e8c068', '#d6a64a', '#b9852f', '#fff0b8'];
+const GOLD = ['#fff4d0', '#fbe6a6', '#f4d27e', '#e8bd5e', '#fffbea'];
 const grains = [];
 const MAX = 40000;
 let dpr = 1, width = 0, height = 0, running = false, last = 0;
