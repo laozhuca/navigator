@@ -280,6 +280,8 @@ export function createScene(canvas, onProgress = () => {}) {
   pos.set(4, -0.5, -11);
   wanderPoint();
 
+  let belly = 0, leftAt = 0, roll = 0;
+  const toCamera = new THREE.Vector3();
   function summon() {
     // Out in the murk it cannot be seen, so a far-off creature starts its
     // approach from just past the edge of sight, already heading this way.
@@ -298,6 +300,9 @@ export function createScene(canvas, onProgress = () => {}) {
   }
   function release() {
     state = 'leaving';
+    // most times, as it goes, it rolls lazily to show you its belly
+    belly = Math.random() < 0.8 ? 0.8 + Math.random() * 0.2 : 0;
+    leftAt = t;
     // a random direction across the screen, and a little deeper
     const a = Math.random() * Math.PI * 2;
     goal.set(CLOSE.x + Math.cos(a) * 10, CLOSE.y + Math.sin(a) * 7, CLOSE.z - 1.5 - Math.random() * 1.5);
@@ -359,7 +364,19 @@ export function createScene(canvas, onProgress = () => {}) {
 
     body.position.y = Math.sin(t * 1.6) * 0.05;
     body.rotation.x = Math.sin(t * 1.6 + 0.8) * 0.05;
-    body.rotation.z = Math.sin(t * 1.05) * 0.04;
+    // Rolling to show the belly: the roll about its own length that turns
+    // its underside (-y) towards the camera, eased in slowly after it has
+    // started to leave, and eased back out once it is out of sight.
+    let rollTo = 0;
+    if (state === 'leaving' && belly) {
+      toCamera.copy(camera.position);
+      rig.worldToLocal(toCamera);
+      const target = Math.atan2(toCamera.x, -toCamera.y);
+      const ease = THREE.MathUtils.smoothstep(t - leftAt, 0.2, 1.8);
+      rollTo = THREE.MathUtils.clamp(target, -2.6, 2.6) * belly * ease;
+    }
+    roll += THREE.MathUtils.clamp(rollTo - roll, -1.2 * dt, 1.2 * dt);   // at most ~70 degrees a second
+    body.rotation.z = roll + Math.sin(t * 1.05) * 0.04;
 
     // head: looks around while it swims, studies you while it is close
     const studying = state === 'facing';
@@ -410,5 +427,11 @@ export function createScene(canvas, onProgress = () => {}) {
   resize();
   requestAnimationFrame(frame);
 
-  return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); }};
+  return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); },
+    // for tests: its roll, and how squarely its belly faces the camera (1 = straight at it)
+    get roll() { return roll; },
+    get bellyFacing() {
+      const down = new THREE.Vector3(0, -1, 0).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+      return down.dot(toCamera.copy(camera.position).sub(pos).normalize());
+    }};
 }
