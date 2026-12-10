@@ -1,4 +1,4 @@
-import {createScene} from './scene.js?v=5';
+import {createScene} from './scene.js?v=6';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -231,7 +231,8 @@ form.addEventListener('submit', async event => {
   const [answer] = await Promise.all([getAnswer(text).catch(() => 'The thought was lost in the silt. Ask again.'), water.summon()]);
   await showAnswer(answer);
   leaveSound();
-  await water.release();
+  // You can ask again as soon as it starts to swim off.
+  water.release();
   setBusy(false);
   if (document.hasFocus() && isPageBackground(document.activeElement)) focusPrompt();
 });
