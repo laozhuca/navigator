@@ -2,7 +2,8 @@
 @font-face { font-family: Cinzel; font-weight: 400; font-display: swap; src: url(./fonts/cinzel-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: "Lexend Zetta"; font-weight: 400; font-display: swap; src: url(./fonts/lexend-zetta-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: Cinzel; font-weight: 600; font-display: swap; src: url(./fonts/cinzel-latin-600-normal.woff2) format("woff2"); }
-:root { color-scheme: dark; background: #2b1f12; color: #f8e6b0;
+:root { --glow: 0 0 4px rgba(255, 225, 150, .8), 0 0 14px rgba(250, 195, 95, .75), 0 0 34px rgba(235, 160, 60, .5);
+  color-scheme: dark; background: #2b1f12; color: #f8e6b0;
   --ink: #f8e6b0;
   --gold-glow: rgba(240, 190, 90, .5);
   --eye: #8fd0ff;
@@ -17,9 +18,9 @@ main { position: fixed; inset: 0; pointer-events: none; padding: max(22px, env(s
 /* The prompt sits at the top, as plain text with a soft block cursor. */
 form { position: relative; overflow: hidden; pointer-events: auto; margin-right: 34px; }
 input, #measure { font: inherit; letter-spacing: .02em; }
-input { width: 100%; height: 1.65em; padding: 0; border: 0; border-radius: 0; outline: none; background: transparent; caret-color: transparent; color: var(--ink); text-shadow: 0 0 10px var(--gold-glow), 0 1px 8px rgba(0, 0, 0, .7); }
+input { width: 100%; height: 1.65em; padding: 0; border: 0; border-radius: 0; outline: none; background: transparent; caret-color: transparent; color: var(--ink); text-shadow: var(--glow); }
 #measure { position: absolute; visibility: hidden; white-space: pre; }
-#cursor { position: absolute; left: 0; top: .2em; width: .5em; height: 1.2em; background: var(--ink); opacity: .85; pointer-events: none; animation: blink 1.2s step-end infinite; }
+#cursor { position: absolute; left: 0; top: .2em; width: .5em; height: 1.2em; background: var(--ink); opacity: .85; box-shadow: 0 0 10px rgba(250, 195, 95, .7), 0 0 26px rgba(235, 160, 60, .45); pointer-events: none; animation: blink 1.2s step-end infinite; }
 form:not(:focus-within) #cursor { animation: none; background: transparent; border: 1.5px solid var(--ink); opacity: .9; }
 @keyframes blink { 50% { opacity: 0; } }
 .busy #cursor { visibility: hidden; }
@@ -28,7 +29,7 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 #sand { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* A sent question crumbles into sand that sinks into the water. */
-#sinking { position: fixed; white-space: pre; color: var(--ink); letter-spacing: .02em; pointer-events: none; text-shadow: 0 0 10px var(--gold-glow), 0 1px 8px rgba(0, 0, 0, .7); }
+#sinking { position: fixed; white-space: pre; color: var(--ink); letter-spacing: .02em; pointer-events: none; text-shadow: var(--glow); }
 
 /* The answer gathers out of the sand in the middle of the screen. */
 output { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; text-wrap: balance;
@@ -42,7 +43,7 @@ output span.in { opacity: 1; }
 /* While the creature loads, a thin line of light spreads across the middle. */
 #progress { display: none; position: fixed; left: clamp(18px, 3vw, 54px); right: clamp(18px, 3vw, 54px); top: 50%; height: 2px; background: #1c140b; }
 #progress > div { height: 100%; background: var(--eye); transform: scaleX(var(--loaded, 0)); transition: transform .3s ease-out; box-shadow: 0 0 6px 1px var(--eye-glow), 0 0 24px 4px var(--eye-glow); }
-#progress > span { position: absolute; left: 0; right: 0; top: 1.2em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; text-shadow: 0 0 10px var(--gold-glow); }
+#progress > span { position: absolute; left: 0; right: 0; top: 1.2em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; text-shadow: var(--glow); }
 #progress.full > div { animation: prepare 1.2s ease-in-out infinite alternate; }
 @keyframes prepare { to { opacity: .55; } }
 .loading #progress { display: block; animation: line-in .3s .4s both; }
