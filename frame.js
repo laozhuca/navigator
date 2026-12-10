@@ -46,8 +46,8 @@ const stone = (() => {
     const n = broad[0](x, y) * 0.5 + broad[1](x, y) * 0.3 + broad[2](x, y) * 0.2;
     const f = fine[0](x, y) * 0.6 + fine[1](x, y) * 0.4;
     const s = grain[0](x, y) * 0.6 + grain[1](x, y) * 0.4;
-    let k = 0.8 + (n - 0.5) * 0.5 + (f - 0.5) * 0.2 + (s - 0.5) * 0.12;
-    if (r() < 0.014) k *= 0.5 + r() * 0.25;      // air pits, opened up by the years
+    let k = 0.75 + (n - 0.5) * 0.58 + (f - 0.5) * 0.2 + (s - 0.5) * 0.12;
+    if (r() < 0.022) k *= 0.45 + r() * 0.25;      // air pits, opened up by the years
     else if (r() < 0.006) k *= 1.15;             // bright grains of sand
     const stain = Math.max(0, wash(x, y) * 0.6 + tint(x, y) * 0.4 - 0.45) * 1.6;
     k *= 1 - stain * 0.3;
@@ -222,18 +222,74 @@ function draw(f) {
   crack(F.bl[0], F.bl[1], -0.6, 0.8, s * 0.06);
   crack(F.br[0], F.br[1], 0.7, 0.7, s * 0.08);
   crack(w * (0.3 + r() * 0.4), 0, (r() - 0.5) * 0.4, 1, F.tl[1] * 0.8);
-  // broken bits all along the edges
-  const nick = (x, y) => {
-    const size = clamp(s * 0.004, 1, 3.5) * (0.4 + r() * 1.1);
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const t = k / 6 * Math.PI * 2, q = size * (0.5 + r() * 0.7);
-      k ? ctx.lineTo(x + Math.cos(t) * q, y + Math.sin(t) * q) : ctx.moveTo(x + Math.cos(t) * q, y + Math.sin(t) * q);
-    }
-    ctx.fillStyle = `rgba(205, 200, 192, ${0.12 + r() * 0.2})`; ctx.fill();   // broken face, paler than the skin
-    ctx.strokeStyle = `rgba(30, 27, 24, ${0.15 + r() * 0.2})`; ctx.lineWidth = 0.8; ctx.stroke();
+  for (let k = 0, n = (w + h) / 400; k < n; k++) crack(r() * w, r() < 0.5 ? 0 : h, (r() - 0.5) * 0.6, r() < 0.5 ? 1 : -1, s * (0.03 + r() * 0.06));
+  crack(0, F.tl[1] + r() * (F.bl[1] - F.tl[1]), 1, (r() - 0.5) * 0.5, f.side * 0.8);
+  crack(w, F.tl[1] + r() * (F.bl[1] - F.tl[1]), -1, (r() - 0.5) * 0.5, f.side * 0.8);
+  // decades of grime: dark blotches, black-green lichen, white salt bloom
+  const blot = (x, y, rad, col) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)'));
+    ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   };
-  const along = (ax, ay, bx, by) => { const n = Math.hypot(bx - ax, by - ay) / 18; for (let k = 0; k < n; k++) if (r() < 0.45) { const t = r(); nick(ax + (bx - ax) * t, ay + (by - ay) * t); } };
+  const spots = Math.round((w + h) / 18);
+  for (let k = 0; k < spots; k++) {
+    const x = r() * w, y = r() * h;
+    if (x > K.left && x < K.right && y > K.top && y < K.bottom) continue;
+    const roll = r();
+    if (roll < 0.55) blot(x, y, s * (0.02 + r() * 0.08), `rgba(34, 31, 26, ${0.08 + r() * 0.14})`);
+    else if (roll < 0.8) for (let j = 0, n = 3 + r() * 8; j < n; j++) blot(x + (r() - 0.5) * s * 0.04, y + (r() - 0.5) * s * 0.04, s * (0.003 + r() * 0.012), `rgba(38, 44, 30, ${0.2 + r() * 0.3})`);
+    else blot(x, y, s * (0.015 + r() * 0.04), `rgba(228, 226, 218, ${0.05 + r() * 0.1})`);
+  }
+  // pieces broken right out of it, showing the stones inside
+  const spall = (cx, cy, rad) => {
+    const n = 14 + Math.floor(r() * 8), pts = [], squash = 0.55 + r() * 0.4, turn = r() * Math.PI;
+    let q = rad * (0.8 + r() * 0.2);
+    for (let k = 0; k < n; k++) {
+      const t = k / n * Math.PI * 2;
+      q = clamp(q + (r() - 0.5) * rad * 0.22, rad * 0.6, rad * 1.05);   // a ragged but rounded outline
+      const x = Math.cos(t) * q, y = Math.sin(t) * q * squash;
+      pts.push([cx + x * Math.cos(turn) - y * Math.sin(turn), cy + x * Math.sin(turn) + y * Math.cos(turn)]);
+    }
+    ctx.save();
+    poly(pts); ctx.clip();
+    ctx.fillStyle = pattern; ctx.fillRect(cx - rad * 2, cy - rad * 2, rad * 4, rad * 4);
+    ctx.fillStyle = `rgba(40, 37, 33, ${0.28 + r() * 0.14})`; ctx.fillRect(cx - rad * 2, cy - rad * 2, rad * 4, rad * 4);
+    for (let k = 0, m = rad * rad / 3; k < m; k++) {          // gravel
+      const v = 95 + r() * 70, warm = r() * 10;
+      ctx.fillStyle = `rgba(${v + warm}, ${v + warm * 0.6}, ${v - warm * 0.2}, ${0.18 + r() * 0.25})`;
+      ctx.beginPath(); ctx.ellipse(cx + (r() - 0.5) * rad * 2.2, cy + (r() - 0.5) * rad * 2.2, 0.5 + Math.pow(r(), 3) * rad * 0.16, 0.4 + Math.pow(r(), 3) * rad * 0.11, r() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+    if (rad > s * 0.022 && r() < 0.5) {                        // a rusted bar laid bare
+      const y = cy + (r() - 0.5) * rad * 0.6, bw = clamp(rad * 0.16, 2, 6);
+      const bar = ctx.createLinearGradient(0, y - bw, 0, y + bw);
+      bar.addColorStop(0, '#7a5034'); bar.addColorStop(0.5, '#553624'); bar.addColorStop(1, '#2e2016');
+      ctx.fillStyle = bar; ctx.fillRect(cx - rad * 2, y - bw / 2, rad * 4, bw);
+    }
+    // the broken lip throws a shadow in from the top left (light comes from there)
+    ctx.translate(rad * 0.1, rad * 0.12); ctx.lineWidth = clamp(rad * 0.22, 1.5, 6); ctx.strokeStyle = 'rgba(18, 16, 13, .32)'; poly(pts); ctx.stroke();
+    ctx.restore();
+    ctx.save(); ctx.translate(0.6, 0.8); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(225, 222, 214, .14)'; poly(pts); ctx.stroke(); ctx.restore();
+    const rust = pts.reduce((m, p) => Math.max(m, p[1]), cy);   // stain washed down from it
+    const g = ctx.createLinearGradient(0, rust, 0, rust + rad * 3);
+    g.addColorStop(0, 'rgba(70, 50, 34, .22)'); g.addColorStop(1, 'rgba(70, 50, 34, 0)');
+    ctx.fillStyle = g; ctx.fillRect(cx - rad * 0.4, rust, rad * 0.8, rad * 3);
+  };
+  const edges = [[...F.tl, ...F.tr], [...F.bl, ...F.br], [...F.tl, ...F.bl], [...F.tr, ...F.br], [0, 0, w, 0], [0, h, w, h], [0, 0, 0, h], [w, 0, w, h]];
+  for (const [ax, ay, bx, by] of edges) {
+    for (let k = 0, n = Math.hypot(bx - ax, by - ay) / 140; k < n; k++) {
+      if (r() < 0.35) continue;
+      const t = r(); spall(ax + (bx - ax) * t, ay + (by - ay) * t, s * (0.008 + Math.pow(r(), 2) * 0.03));
+    }
+  }
+  for (const [x, y] of [F.tl, F.tr, F.bl, F.br, [0, 0], [w, 0], [0, h], [w, h]]) spall(x, y, s * (0.02 + r() * 0.025));
+  for (let k = 0, n = (w + h) / 260; k < n; k++) {             // and a few out in the open face
+    const x = r() * w, y = r() * h;
+    if (x > F.bl[0] - 4 && x < F.br[0] + 4 && y > F.tl[1] - 4 && y < F.bl[1] + 4) continue;
+    spall(x, y, s * (0.005 + r() * 0.014));
+  }
+  // broken bits all along the edges
+  const nick = (x, y) => spall(x, y, clamp(s * 0.005, 2, 6) * (0.5 + r() * 1.2));
+  const along = (ax, ay, bx, by) => { const n = Math.hypot(bx - ax, by - ay) / 18; for (let k = 0; k < n * 1.6; k++) if (r() < 0.75) { const t = r(); nick(ax + (bx - ax) * t, ay + (by - ay) * t); } };
   along(...F.tl, ...F.tr); along(...F.bl, ...F.br); along(...F.tl, ...F.bl); along(...F.tr, ...F.br);
   along(0, 0, w, 0); along(0, h, w, h); along(0, 0, 0, h); along(w, 0, w, h);
   chip(lean + 2, 2, 1, 1); chip(w - lean - 2, 2, -1, 1); chip(2, h - 2, 1, -1); chip(w - 2, h - 2, -1, -1);
