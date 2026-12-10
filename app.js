@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=13';
-import * as sand from './sand.js?v=4';
+import * as sand from './sand.js?v=5';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -138,7 +138,7 @@ async function showAnswer(text, hold = readingTime(text)) {
   await sand.ready;
   // whatever is still on screen crumbles away first
   sand.scatter([...reply.children].filter(span => span.classList.contains('in') && span.style.opacity !== '0'), {sweep: 0.4});
-  // Word by word, each gathering out of the sand.
+  // Word by word, each forming out of the dust.
   reply.replaceChildren(...splitWords(text).map(part => {
     const span = document.createElement('span');
     span.textContent = part;
@@ -149,8 +149,8 @@ async function showAnswer(text, hold = readingTime(text)) {
   for (const span of spans) {
     if (mine !== shownAt) return;
     if (span.textContent.trim()) {
+      span.classList.add('in');
       sand.gather(span, 1.1);
-      setTimeout(() => span.classList.add('in'), 550);
       await wait(110);
     } else span.classList.add('in');
   }

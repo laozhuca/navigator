@@ -1,9 +1,16 @@
-// Gold sand for the text: words gather out of drifting grains, and when they
-// go they crumble back into sand that the water carries off.
+// Text that disintegrates into gold dust, and forms again out of it.
 //
-//   gather(element)        grains fly in and settle into the element's text
-//   scatter(elements)      the elements crumble, left to right, into grains
-//   scatterAt              the same for text at a given place (deleted letters)
+// When text goes, an exact copy of it is drawn here and the page's text is
+// hidden. The copy erodes cell by cell along a ragged, noisy front; every
+// cell that comes loose becomes a grain of dust or a tumbling flake, which
+// a turbulent current carries upwards and off to one side while it darkens
+// from gold to ash. When text comes, the same happens in reverse: dust
+// blows in on the current and fuses into solid letters, and then the page's
+// own text takes over.
+//
+//   gather(element)             the element's text forms out of dust
+//   scatter(elements)           the elements' text disintegrates
+//   scatterAt(text, x, middle)  the same for text drawn at a place (deleted letters)
 
 const canvas = document.createElement('canvas');
 canvas.id = 'sand';
@@ -12,11 +19,7 @@ document.body.append(canvas);
 const ctx = canvas.getContext('2d');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-const GOLD = ['#fff4d0', '#fbe6a6', '#f4d27e', '#e8bd5e', '#fffbea'];
-const grains = [];
-const MAX = 40000;
 let dpr = 1, width = 0, height = 0, running = false, last = 0;
-
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, 2);
   width = innerWidth;
@@ -27,181 +30,309 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// ---------- reading the shape of text ----------
-const paper = document.createElement('canvas');
-const pen = paper.getContext('2d', {willReadFrequently: true});
+// ---------- colours: gold, darkening to ash ----------
+const GOLD = [[255, 244, 208], [251, 230, 166], [244, 210, 126], [232, 189, 94], [255, 251, 234]];
+const ASH = [64, 50, 38];
+const SHADES = 10;
+const palette = GOLD.map(g => Array.from({length: SHADES}, (_, k) => {
+  const t = Math.pow(k / (SHADES - 1), 0.8);
+  return `rgb(${g.map((c, i) => Math.round(c + (ASH[i] - c) * t)).join(',')})`;
+}));
 
+// ---------- smooth noise, for a ragged eroding edge ----------
+function hash(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 2246822519) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, y, seed) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed), c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+function ragged(x, y, seed) {
+  return 0.6 * noise(x / 34, y / 34, seed) + 0.3 * noise(x / 12, y / 12, seed + 7) + 0.1 * noise(x / 5, y / 5, seed + 13);
+}
+
+// ---------- an exact copy of the text, cut into cells ----------
+const measurer = document.createElement('canvas').getContext('2d');
 function fontOf(style) {
   return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
 }
+function spacing(style) {
+  return style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+}
 
-// Points (in page pixels) inside the glyphs of `text`, drawn with `style`
-// with its line box starting at (left, top), or, given `middle`, with the
-// line centred on that height (as text sits in an input).
-function shape(text, left, top, style, middle = false) {
-  if (!text.trim()) return [];
+// The text drawn as the page draws it (colour and glow), with its line box
+// starting at (left, top), or with `middle` its line centred on that height.
+function copyOf(text, left, top, style, middle = false) {
+  if (!text.trim()) return null;
   const size = parseFloat(style.fontSize) || 20;
-  pen.font = fontOf(style);
-  if ('letterSpacing' in pen) pen.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
-  const m = pen.measureText(text);
+  measurer.font = fontOf(style);
+  if ('letterSpacing' in measurer) measurer.letterSpacing = spacing(style);
+  const m = measurer.measureText(text);
   const ascent = m.fontBoundingBoxAscent ?? size * 0.9;
   const descent = m.fontBoundingBoxDescent ?? size * 0.3;
   if (middle) top -= (ascent + descent) / 2;
-  const pad = 4;
-  const w = Math.ceil(m.width + pad * 2 + size * 0.2), h = Math.ceil(ascent + descent + pad * 2);
-  if (w < 1 || h < 1) return [];
-  paper.width = w;
-  paper.height = h;
-  pen.font = fontOf(style);
-  if ('letterSpacing' in pen) pen.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
-  pen.fillStyle = '#fff';
-  pen.textBaseline = 'alphabetic';
-  pen.fillText(text, pad, pad + ascent);
-  const data = pen.getImageData(0, 0, w, h).data;
-  const step = Math.max(1.1, size / 26);
-  const points = [];
-  for (let y = 0; y < h; y += step) {
-    for (let x = 0; x < w; x += step) {
-      const jx = x + Math.random() * step, jy = y + Math.random() * step;
-      const i = ((jy | 0) * w + (jx | 0)) * 4 + 3;
-      if (data[i] > 110) points.push([left - pad + jx, top - pad + jy]);
+  const pad = Math.ceil(size * 0.45);
+  const w = Math.ceil(m.width + pad * 2), h = Math.ceil(ascent + descent + pad * 2);
+  const img = document.createElement('canvas');
+  img.width = Math.ceil(w * dpr);
+  img.height = Math.ceil(h * dpr);
+  const g = img.getContext('2d', {willReadFrequently: true});
+  g.scale(dpr, dpr);
+  g.font = fontOf(style);
+  if ('letterSpacing' in g) g.letterSpacing = spacing(style);
+  g.fillStyle = style.color;
+  g.shadowColor = 'rgba(240, 190, 90, .5)';
+  g.shadowBlur = size * 0.3;
+  g.fillText(text, pad, pad + ascent);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  return {img, g, x: left - pad, y: top - pad, w, h};
+}
+
+// Cells of about 1.6 page pixels, each with when it moves and how solid it is.
+function cellsOf(copy, timing) {
+  const c = Math.max(1, Math.round(1.6 * dpr));
+  const {img, g} = copy;
+  const data = g.getImageData(0, 0, img.width, img.height).data;
+  const cells = [];
+  for (let y = 0; y < img.height; y += c) {
+    for (let x = 0; x < img.width; x += c) {
+      const px = Math.min(img.width - 1, x + (c >> 1)), py = Math.min(img.height - 1, y + (c >> 1));
+      const a = Math.max(data[(py * img.width + px) * 4 + 3], data[(y * img.width + x) * 4 + 3]);
+      if (a < 6) continue;
+      const pageX = copy.x + (x + c / 2) / dpr, pageY = copy.y + (y + c / 2) / dpr;
+      cells.push({x, y, c, a, pageX, pageY, t: timing(pageX, pageY)});
     }
   }
-  return points;
+  cells.sort((p, q) => p.t - q.t);
+  return cells;
 }
 
-// Where the element's text itself sits: an element can be wider than its
-// text (the loading figure spans the screen, centred), so measure the text.
-const range = document.createRange();
-function shapeOf(element) {
-  range.selectNodeContents(element);
-  const box = range.getBoundingClientRect();
-  if (!box.width) return [];
-  return shape(element.textContent, box.left, box.top, getComputedStyle(element));
+// ---------- jobs (a copy being eroded or built) and grains ----------
+const jobs = [];
+const grains = [];
+const MAX = 45000;
+
+function start() {
+  if (running) return;
+  running = true;
+  last = performance.now();
+  requestAnimationFrame(frame);
 }
 
-// ---------- grains ----------
-function grain(x, y) {
-  return {x, y, sx: x, sy: y, tx: x, ty: y, vx: 0, vy: 0, age: 0, delay: 0, life: 1, mode: 0,
-    size: 0.7 + Math.random() * 1.1, color: GOLD[(Math.random() * GOLD.length) | 0], alpha: 0.6 + Math.random() * 0.4};
+// One gust per call: which way the current blows, and how hard it lifts.
+function gust(rise = 1) {
+  return {dir: Math.random() < 0.5 ? -1 : 1, rise, seed: (Math.random() * 1e6) | 0};
 }
 
-function add(list) {
-  const room = MAX - grains.length;
-  if (room <= 0) return;
-  if (list.length > room) list.length = room;
-  grains.push(...list);
-  if (!running) {
-    running = true;
-    last = performance.now();
-    requestAnimationFrame(frame);
-  }
+function addGrain(gr) {
+  if (grains.length < MAX) grains.push(gr);
 }
 
-// Grains float up out of the murk below, from either side, and settle into the text.
-function gatherPoints(points, duration) {
-  if (still.matches) return;
-  add(points.map(([x, y]) => {
-    const g = grain(x, y);
-    const reach = 40 + Math.random() * 110;
-    g.sx = x + (Math.random() < 0.5 ? -1 : 1) * reach * (0.4 + Math.random() * 0.6);
-    g.sy = y + 20 + Math.random() * reach * 0.8;
-    g.x = g.sx;
-    g.y = g.sy;
-    g.mode = 0;
-    g.delay = Math.random() * duration * 0.35;
-    g.life = duration * (0.6 + Math.random() * 0.4);
-    return g;
-  }));
+// A loose grain or flake, on the current.
+function loose(x, y, wind, solid) {
+  const flake = Math.random() < 0.1 && solid > 120;
+  return {
+    mode: 1, x, y, age: 0,
+    vx: wind.dir * (8 + Math.random() * 30), vy: -(4 + Math.random() * 16) * wind.rise,
+    push: wind.dir * (70 + Math.random() * 110), lift: (16 + Math.random() * 40) * wind.rise,
+    swirl: 18 + Math.random() * 40, phase: Math.random() * 6.28,
+    life: 1.6 + Math.random() * 1.8,
+    size: flake ? 2.2 + Math.random() * 2 : 0.6 + Math.random() * 1.1,
+    spin: flake ? (Math.random() - 0.5) * 14 : 0, angle: Math.random() * 6.28, flake,
+    gold: (Math.random() * GOLD.length) | 0, alpha: Math.min(1, solid / 200) * (0.65 + Math.random() * 0.35),
+  };
 }
 
-// Grains come loose and float away upwards and sideways on a slow current.
-// `sweep` spreads the crumbling across the width, left to right.
-function scatterPoints(points, {from = 0, sweep = 0, span = 1, rise = 1} = {}) {
-  if (still.matches) return;
-  add(points.map(([x, y]) => {
-    const g = grain(x, y);
-    g.mode = 1;
-    g.delay = from + sweep * ((x - span[0]) / Math.max(1, span[1] - span[0])) + Math.random() * 0.12;
-    g.vx = (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 50);
-    g.vy = -4 - Math.random() * 18;
-    g.lift = (14 + Math.random() * 30) * rise;
-    g.life = 1.6 + Math.random() * 1.6;
-    return g;
-  }));
-}
-
-function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.05);
-  last = now;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  let alive = 0;
-  for (const g of grains) {
-    g.age += dt;
-    const t = g.age - g.delay;
-    if (t > g.life) continue;
-    grains[alive++] = g;
-    let fade;
-    if (g.mode === 0) {
-      if (t < 0) continue;
-      const k = Math.min(1, t / (g.life * 0.75));
-      const e = 1 - Math.pow(1 - k, 3);
-      const swirl = Math.sin(k * Math.PI) * 10;
-      g.x = g.sx + (g.tx - g.sx) * e + swirl * Math.sin(g.sy);
-      g.y = g.sy + (g.ty - g.sy) * e + swirl * Math.cos(g.sx);
-      fade = k < 0.15 ? k / 0.15 : k < 1 ? 1 : 1 - (t - g.life * 0.75) / (g.life * 0.25);
-    } else {
-      if (t < 0) { draw(g, 1); continue; }
-      g.vy -= g.lift * dt;
-      g.vx *= 1 - 0.25 * dt;
-      g.x += (g.vx + Math.sin(g.age * 3 + g.ty) * 12) * dt;
-      g.y += g.vy * dt;
-      fade = 1 - t / g.life;
-    }
-    draw(g, fade);
-  }
-  grains.length = alive;
-  if (alive) requestAnimationFrame(frame);
-  else {
-    running = false;
-    ctx.clearRect(0, 0, width, height);
-  }
-}
-
-function draw(g, fade) {
-  ctx.globalAlpha = Math.max(0, fade) * g.alpha;
-  ctx.fillStyle = g.color;
-  ctx.fillRect(g.x - g.size / 2, g.y - g.size / 2, g.size, g.size);
-}
-
-// ---------- the text side ----------
-export function gather(element, duration = 1.1) {
-  gatherPoints(shapeOf(element), duration);
-}
-
-// Crumble the elements, sweeping left to right over `sweep` seconds; each
-// element is hidden at the moment its sand comes loose.
+// ---------- text going: it disintegrates ----------
+// `sweep`: seconds for the erosion to cross the whole group, downwind edge first.
 export function scatter(elements, {sweep = 0.9, rise = 1} = {}) {
   elements = [...elements].filter(e => e.textContent.trim());
   if (!elements.length) return;
-  const boxes = elements.map(e => e.getBoundingClientRect());
-  const span = [Math.min(...boxes.map(b => b.left)), Math.max(...boxes.map(b => b.right))];
+  const boxes = elements.map(e => textBox(e));
+  if (still.matches) { for (const e of elements) hide(e); return; }
+  for (const job of jobs) if (job.element && elements.includes(job.element)) job.cancelled = true;
+  const wind = gust(rise);
+  const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
+  const timing = erosion(left, right, sweep, wind);
   elements.forEach((element, i) => {
-    const points = shapeOf(element);
-    const from = still.matches ? 0 : sweep * ((boxes[i].left - span[0]) / Math.max(1, span[1] - span[0]));
-    scatterPoints(points, {sweep, span, rise});
-    element.style.transition = 'opacity .35s ease';
-    setTimeout(() => { element.style.opacity = '0'; }, from * 1000);
+    const b = boxes[i];
+    if (!b.width) return;
+    const copy = copyOf(element.textContent, b.left, b.top, getComputedStyle(element));
+    if (copy) erode(copy, timing, wind);
+    hide(element);
   });
+  start();
 }
 
-// Text drawn in an input: `middle` is the height of the input's centre line.
 export function scatterAt(text, left, middle, style) {
-  const points = shape(text, left, middle, style, true);
-  if (!points.length) return;
-  const xs = points.map(p => p[0]);
-  scatterPoints(points, {sweep: 0.2, span: [Math.min(...xs), Math.max(...xs)], rise: 1.2});
+  if (still.matches) return;
+  const copy = copyOf(text, left, middle, style, true);
+  if (!copy) return;
+  const wind = gust(1.2);
+  erode(copy, erosion(copy.x, copy.x + copy.w, 0.25, wind), wind);
+  start();
+}
+
+function erosion(left, right, sweep, wind) {
+  const span = Math.max(1, right - left);
+  return (x, y) => {
+    const u = wind.dir > 0 ? (right - x) / span : (x - left) / span;   // downwind edge goes first
+    return sweep * u + 0.55 * ragged(x, y, wind.seed) + Math.random() * 0.05;
+  };
+}
+
+function erode(copy, timing, wind) {
+  jobs.push({mode: 'out', copy, cells: cellsOf(copy, timing), next: 0, age: 0, wind});
+}
+
+// ---------- text coming: it forms out of dust ----------
+export function gather(element, duration = 1.1) {
+  const b = textBox(element);
+  const show = () => { element.style.transition = 'none'; element.style.opacity = '1'; };
+  element.style.transition = 'none';
+  element.style.opacity = '0';
+  if (still.matches || !b.width) { show(); return; }
+  const copy = copyOf(element.textContent, b.left, b.top, getComputedStyle(element));
+  if (!copy) { show(); return; }
+  const wind = gust(1);
+  // upwind edge first, with a ragged front
+  const span = Math.max(1, b.width);
+  const timing = (x, y) => {
+    const u = wind.dir > 0 ? (x - b.left) / span : (b.right - x) / span;
+    return 0.35 + duration * 0.45 * u + duration * 0.35 * ragged(x, y, wind.seed);
+  };
+  const cells = cellsOf(copy, timing);
+  const build = document.createElement('canvas');
+  build.width = copy.img.width;
+  build.height = copy.img.height;
+  const job = {mode: 'in', element, copy, build, bg: build.getContext('2d'), cells, next: 0, age: 0, done: show};
+  // each solid cell is carried in by a grain that left from upwind and below
+  for (const cell of cells) {
+    if (cell.a < 70) continue;
+    const travel = 0.35 + Math.random() * 0.5;
+    if (cell.t - travel < 0) continue;
+    const reach = 40 + Math.random() * 140;
+    addGrain({
+      mode: 2, job, tx: cell.pageX, ty: cell.pageY,
+      sx: cell.pageX - wind.dir * reach, sy: cell.pageY + reach * (0.35 + Math.random() * 0.4),
+      x: 0, y: 0, age: 0, from: cell.t - travel, until: cell.t,
+      swirl: 8 + Math.random() * 22, phase: Math.random() * 6.28,
+      size: 0.6 + Math.random() * 1.1, gold: (Math.random() * GOLD.length) | 0, alpha: 0.7 + Math.random() * 0.3,
+    });
+  }
+  jobs.push(job);
+  start();
+}
+
+// ---------- each frame ----------
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // copies: erode or build, then draw
+  let kept = 0;
+  for (const job of jobs) {
+    job.age += dt;
+    const {copy, cells} = job;
+    if (job.mode === 'out') {
+      while (job.next < cells.length && cells[job.next].t <= job.age) {
+        const cell = cells[job.next++];
+        copy.g.clearRect(cell.x, cell.y, cell.c, cell.c);
+        if (cell.a > 50 && Math.random() < 0.85) addGrain(loose(cell.pageX, cell.pageY, job.wind, cell.a));
+      }
+      if (job.next < cells.length) {
+        ctx.drawImage(copy.img, copy.x * dpr, copy.y * dpr);
+        jobs[kept++] = job;
+      }
+    } else {
+      if (job.cancelled || !job.element.isConnected) { job.cancelled = true; continue; }
+      while (job.next < cells.length && cells[job.next].t <= job.age) {
+        const cell = cells[job.next++];
+        job.bg.drawImage(copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
+      }
+      if (job.next < cells.length || !job.shownOnce) {
+        ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
+        // once complete, hand over to the page's own text, one frame later
+        if (job.next >= cells.length) { job.done(); job.shownOnce = true; }
+        jobs[kept++] = job;
+      }
+    }
+  }
+  jobs.length = kept;
+
+  // grains
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  let alive = 0;
+  for (const g of grains) {
+    g.age += dt;
+    if (g.mode === 1) {
+      if (g.age > g.life) continue;
+      const k = g.age / g.life;
+      g.vx += (g.push + Math.sin(g.y * 0.03 + g.age * 2.3 + g.phase) * g.swirl * 3) * dt;
+      g.vy += (-g.lift + Math.cos(g.x * 0.025 + g.age * 1.7 + g.phase) * g.swirl * 2) * dt;
+      g.vx *= 1 - 0.6 * dt;
+      g.vy *= 1 - 0.6 * dt;
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.angle += g.spin * dt;
+      const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+      draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), fade * g.alpha);
+    } else {
+      if (g.age >= g.until || g.job.cancelled) continue;
+      if (g.age < g.from) { grains[alive++] = g; continue; }
+      const k = (g.age - g.from) / (g.until - g.from);
+      const e = 1 - Math.pow(1 - k, 3);
+      const s = Math.sin(k * Math.PI) * g.swirl;
+      g.x = g.sx + (g.tx - g.sx) * e + s * Math.sin(g.phase + k * 4);
+      g.y = g.sy + (g.ty - g.sy) * e + s * Math.cos(g.phase + k * 3);
+      draw(g, Math.max(0, Math.round((1 - k) * (SHADES - 1) * 0.7)), Math.min(1, k * 4) * g.alpha);
+    }
+    grains[alive++] = g;
+  }
+  grains.length = alive;
+
+  if (jobs.length || grains.length) requestAnimationFrame(frame);
+  else {
+    running = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+function draw(g, shade, alpha) {
+  if (alpha <= 0.01) return;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = palette[g.gold][shade];
+  if (g.flake) {
+    // a small tumbling flake: a thin quad seen edge-on as it turns
+    const w = g.size, h = g.size * (0.25 + 0.75 * Math.abs(Math.cos(g.angle)));
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(g.angle * 0.6);
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.restore();
+  } else {
+    ctx.fillRect(g.x - g.size / 2, g.y - g.size / 2, g.size, g.size);
+  }
+}
+
+// ---------- the page's text ----------
+// Where the element's text itself sits: an element can be wider than its
+// text (the loading figure spans the screen, centred), so measure the text.
+const range = document.createRange();
+function textBox(element) {
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+}
+function hide(element) {
+  element.style.transition = 'none';
+  element.style.opacity = '0';
 }
 
 export const ready = document.fonts?.load?.('600 30px Cinzel').catch(() => {}) ?? Promise.resolve();
