@@ -1,4 +1,4 @@
-import {createScene} from './scene.js?v=6';
+import {createScene} from './scene.js?v=7';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -101,7 +101,10 @@ function readingTime(text) {
 }
 
 let skip = null;
+let shownAt = 0;
 async function showAnswer(text, hold = readingTime(text)) {
+  const mine = ++shownAt;
+  skip?.();
   reply.classList.remove('fading');
   // Word by word, as if surfacing from the murk.
   reply.replaceChildren(...splitWords(text).map(part => {
@@ -112,12 +115,14 @@ async function showAnswer(text, hold = readingTime(text)) {
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) {
+    if (mine !== shownAt) return;
     span.classList.add('in');
     if (span.textContent.trim()) await wait(90);
   }
   // A click or a key press lets it go sooner.
   await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
   skip = null;
+  if (mine !== shownAt) return;
   reply.classList.remove('shown');
   reply.classList.add('fading');
 }
@@ -226,14 +231,17 @@ form.addEventListener('submit', async event => {
   reply.classList.remove('shown', 'fading');
   reply.textContent = '';
 
-  // It starts swimming up while the answer is still forming.
+  // It swims up while the answer forms, and once it reaches the front of the
+  // screen it carries on, curving slowly off sideways. The answer appears as
+  // it arrives and stays to be read after it has gone.
   approachSound();
-  const [answer] = await Promise.all([getAnswer(text).catch(() => 'The thought was lost in the silt. Ask again.'), water.summon()]);
-  await showAnswer(answer);
-  leaveSound();
-  // You can ask again as soon as it starts to swim off.
+  const answer = getAnswer(text).catch(() => 'The thought was lost in the silt. Ask again.');
+  await water.summon();
   water.release();
+  leaveSound();
+  const words = await answer;
   setBusy(false);
+  showAnswer(words);
   if (document.hasFocus() && isPageBackground(document.activeElement)) focusPrompt();
 });
 

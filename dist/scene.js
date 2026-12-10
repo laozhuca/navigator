@@ -223,13 +223,13 @@ export function createScene(canvas, onProgress = () => {}) {
 
   // ---------- behaviour ----------
   // hiding: wanders slowly through the far murk, out of sight
-  // coming: swims to CLOSE; facing: turns to look at the camera, then waits
+  // coming: swims up to CLOSE, in front of the camera, without stopping
   // leaving: swims off sideways across the view (any direction in the screen's
   //          plane), never by turning round and swimming straight back
   //
   // It always swims the way its head points, and its head can only turn
   // slowly, so every change of direction is a slow, wide curve.
-  const TURN = 0.35;        // fastest turn, radians per second
+  const TURN = 0.18;        // fastest turn, radians per second
   let state = 'hiding';
   let arrive = null, gone = null;
   const pos = rig.position;
@@ -284,22 +284,19 @@ export function createScene(canvas, onProgress = () => {}) {
     else m4.lookAt(goal, pos, up);
     look.setFromRotationMatrix(m4);
     const angle = rig.quaternion.angleTo(look);
-    rig.quaternion.rotateTowards(look, Math.min(TURN, angle * 0.6) * dt);
+    rig.quaternion.rotateTowards(look, Math.min(TURN, angle * 0.35) * dt);
 
     // swim forward along the head; slower while still turning, slowing to arrive
     const cruise = state === 'hiding' ? 0.15 : state === 'coming' ? 0.77 : state === 'leaving' ? 0.6 : 0;
     fwd.set(0, 0, 1).applyQuaternion(rig.quaternion);
     const aligned = THREE.MathUtils.clamp((fwd.dot(tmp.normalize()) + 0.3) / 1.3, 0, 1);
-    const arriving = state === 'coming' ? Math.min(1, dist / 1.8) : 1;
-    const want = cruise * aligned * arriving;
+    const want = cruise * aligned;
     speed = THREE.MathUtils.lerp(speed, want, Math.min(1, dt * 0.6));
     pos.addScaledVector(fwd, speed * dt);
-    // close to the stop it drifts gently onto it rather than circling
-    if (state === 'coming' && dist < 0.8) pos.lerp(goal, Math.min(1, dt * 0.5));
 
     if (state === 'hiding' && dist < 1.2) wanderPoint();
-    if (state === 'coming' && dist < 0.3) state = 'facing';
-    if (state === 'facing' && arrive && angle < 0.25) { arrive(); arrive = null; }
+    // it does not stop in front of you: reaching the front, it moves on
+    if (state === 'coming' && dist < 0.6) { arrive?.(); arrive = null; }
     if (state === 'leaving' && offScreen()) {
       state = 'hiding';
       pos.set((Math.random() - .5) * 8, -0.5, -12);
@@ -365,5 +362,5 @@ export function createScene(canvas, onProgress = () => {}) {
   resize();
   requestAnimationFrame(frame);
 
-  return {ready, summon, release, get state() { return state; }};
+  return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); }};
 }
