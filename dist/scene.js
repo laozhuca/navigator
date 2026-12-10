@@ -425,9 +425,10 @@ export function createScene(canvas, onProgress = () => {}) {
       const ease = THREE.MathUtils.smoothstep(t - leftAt, 0.2, 1.8);
       rollTo = THREE.MathUtils.clamp(rollAim, -2.6, 2.6) * ease;
     }
-    const w = 0.9;
-    const acc = THREE.MathUtils.clamp(w * w * (rollTo - roll) - 2 * w * rollVel, -0.6 * boost, 0.6 * boost);
-    rollVel = THREE.MathUtils.clamp(rollVel + acc * dt, -1.2 * boost, 1.2 * boost);
+    // slow and heavy: at most ~30 degrees a second while seen (8x when not)
+    const w = 0.55, rollBoost = hidden ? 8 : 1;
+    const acc = THREE.MathUtils.clamp(w * w * (rollTo - roll) - 2 * w * rollVel, -0.25 * rollBoost, 0.25 * rollBoost);
+    rollVel = THREE.MathUtils.clamp(rollVel + acc * dt, -0.5 * rollBoost, 0.5 * rollBoost);
     if (watched) {
       if (!rollDir && Math.abs(rollTo - roll) > 0.02) rollDir = Math.sign(rollTo - roll);
       if (rollDir * rollVel < 0) rollVel = 0;
