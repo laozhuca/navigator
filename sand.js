@@ -157,11 +157,15 @@ function gild(mask, size, lineTop, lineHeight) {
     if (i === steps) { og.shadowColor = 'transparent'; }
   }
   og.drawImage(face, 0, 0);
-  // a faint warm glow around it all
+  // a warm glow around it all: a tight bright halo and a wide soft one
   og.globalCompositeOperation = 'destination-over';
-  og.shadowColor = 'rgba(240, 180, 80, .35)';
-  og.shadowBlur = u * 0.35;
-  og.drawImage(depth, 0, 0);
+  const halo = tinted(mask, '#ffcf6a');
+  og.shadowColor = 'rgba(255, 205, 110, .85)';
+  og.shadowBlur = u * 0.22;
+  og.drawImage(halo, 0, 0);
+  og.shadowColor = 'rgba(240, 165, 60, .6)';
+  og.shadowBlur = u * 0.6;
+  og.drawImage(halo, 0, 0);
   return out;
 }
 
@@ -185,7 +189,7 @@ function copyOf(text, left, top, style, middle = false) {
   const ascent = m.fontBoundingBoxAscent ?? size * 0.9;
   const descent = m.fontBoundingBoxDescent ?? size * 0.3;
   if (middle) top -= (ascent + descent) / 2;
-  const pad = Math.ceil(size * 0.45);
+  const pad = Math.ceil(size * 0.8);
   const w = Math.ceil(m.width + pad * 2), h = Math.ceil(ascent + descent + pad * 2);
   const img = document.createElement('canvas');
   img.width = Math.ceil(w * dpr);
@@ -195,8 +199,10 @@ function copyOf(text, left, top, style, middle = false) {
   g.font = fontOf(style);
   if ('letterSpacing' in g) g.letterSpacing = spacing(style);
   g.fillStyle = style.color;
-  g.shadowColor = 'rgba(240, 190, 90, .5)';
-  g.shadowBlur = size * 0.3;
+  g.shadowColor = 'rgba(255, 200, 100, .8)';
+  g.shadowBlur = size * 0.5;
+  g.fillText(text, pad, pad + ascent);
+  g.shadowBlur = size * 0.18;
   g.fillText(text, pad, pad + ascent);
   g.setTransform(1, 0, 0, 1, 0, 0);
   return {img, g, x: left - pad, y: top - pad, w, h};
@@ -396,7 +402,7 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
 function copyGroup(elements, boxes, glyphs = false, gilded = false) {
   const styles = elements.map(e => getComputedStyle(e));
   const size = Math.max(...styles.map(st => parseFloat(st.fontSize) || 20));
-  const pad = Math.ceil(size * 0.45);
+  const pad = Math.ceil(size * 0.8);
   const x0 = Math.min(...boxes.map(b => b.left)) - pad, y0 = Math.min(...boxes.map(b => b.top)) - pad;
   const w = Math.ceil(Math.max(...boxes.map(b => b.right)) - x0 + pad), h = Math.ceil(Math.max(...boxes.map(b => b.bottom)) - y0 + pad);
   if (w < 1 || h < 1) return null;
