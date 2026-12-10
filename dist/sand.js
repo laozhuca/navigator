@@ -12,6 +12,8 @@
 //   scatter(elements)           the elements' text disintegrates
 //   scatterAt(text, x, middle)  the same for text drawn at a place (deleted letters)
 
+import {drawGlyph} from './glyphs.js?v=1';
+
 const canvas = document.createElement('canvas');
 canvas.id = 'sand';
 canvas.setAttribute('aria-hidden', 'true');
@@ -203,14 +205,17 @@ function erode(copy, timing, wind) {
 // Resolves once the page's own text has taken over.
 const PATH = 24;      // samples along each grain's flight
 const SPEED = 1.25;   // how much faster than the fade-out
-export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
+export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false} = {}) {
   elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
   const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
   for (const e of elements) hide(e);
   if (!elements.length) return Promise.resolve();
   const boxes = elements.map(e => textBox(e));
-  const copy = still.matches ? null : copyGroup(elements, boxes);
-  if (!copy) { show(); return Promise.resolve(); }
+  const latin = still.matches ? null : copyGroup(elements, boxes);
+  if (!latin) { show(); return Promise.resolve(); }
+  // in the Navigator's script first, when asked and there are letters
+  const glyph = glyphs ? copyGroup(elements, boxes, true) : null;
+  const copy = glyph && glyph.letters.length ? glyph : latin;
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
   // the disintegration, as scatter would run it
@@ -240,7 +245,9 @@ export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
   build.width = copy.img.width;
   build.height = copy.img.height;
   return new Promise(resolve => {
-    const job = {mode: 'in', elements, copy, build, bg: build.getContext('2d'), cells, next: 0, age: 0,
+    const job = {mode: 'in', elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
+      morph: copy === latin ? null : morphOf(copy, latin, cells, wind), m: 0,
+      share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
       done: () => { show(); resolve(); }, cancel: resolve};
     for (const [cell, g] of flights) {
       g.mode = 2; g.job = job; g.clock = 0;
@@ -254,7 +261,9 @@ export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
 }
 
 // All the elements' text drawn into one copy, where each sits on the page.
-function copyGroup(elements, boxes) {
+// With `glyphs`, letters are drawn in the Navigator's script instead, and
+// the copy also lists each letter's box (for turning glyphs into letters).
+function copyGroup(elements, boxes, glyphs = false) {
   const styles = elements.map(e => getComputedStyle(e));
   const size = Math.max(...styles.map(st => parseFloat(st.fontSize) || 20));
   const pad = Math.ceil(size * 0.45);
@@ -266,19 +275,74 @@ function copyGroup(elements, boxes) {
   img.height = Math.ceil(h * dpr);
   const g = img.getContext('2d', {willReadFrequently: true});
   g.scale(dpr, dpr);
+  const letters = [];
   elements.forEach((e, i) => {
-    const st = styles[i], b = boxes[i];
+    const st = styles[i], b = boxes[i], text = e.textContent;
     if (!b.width) return;
+    const fs = parseFloat(st.fontSize) || 20;
     g.font = fontOf(st);
     if ('letterSpacing' in g) g.letterSpacing = spacing(st);
-    const ascent = g.measureText(e.textContent).fontBoundingBoxAscent ?? (parseFloat(st.fontSize) || 20) * 0.9;
+    const ascent = g.measureText(text).fontBoundingBoxAscent ?? fs * 0.9;
+    const baseline = b.top - y0 + ascent;
     g.fillStyle = st.color;
+    g.strokeStyle = st.color;
     g.shadowColor = 'rgba(240, 190, 90, .5)';
-    g.shadowBlur = (parseFloat(st.fontSize) || 20) * 0.3;
-    g.fillText(e.textContent, b.left - x0, b.top - y0 + ascent);
+    g.shadowBlur = fs * 0.3;
+    if (!glyphs) { g.fillText(text, b.left - x0, baseline); return; }
+    const cap = g.measureText('H').actualBoundingBoxAscent || fs * 0.7;
+    const small = g.measureText('x').actualBoundingBoxAscent || fs * 0.55;
+    const chars = [...text];
+    let prefix = '';
+    chars.forEach((ch, k) => {
+      const from = g.measureText(prefix).width;
+      prefix += ch;
+      const to = g.measureText(prefix).width;
+      const cx = b.left - x0 + from, advance = to - from;
+      if (/[a-z]/i.test(ch)) {
+        const height = ch === ch.toUpperCase() ? cap : small;
+        const width = Math.max(advance * 0.74, height * 0.55);
+        drawGlyph(g, ch, cx + (advance - width) / 2, baseline, width, height, fs * 0.075);
+        letters.push({x0: x0 + cx - (k === 0 ? pad : 0), x1: x0 + cx + advance + (k === chars.length - 1 ? pad : 0),
+          y0: b.top - pad, y1: b.bottom + pad});
+      } else {
+        g.fillText(ch, cx, baseline);
+      }
+    });
   });
   g.setTransform(1, 0, 0, 1, 0, 0);
-  return {img, g, x: x0, y: y0, w, h};
+  return {img, g, x: x0, y: y0, w, h, letters};
+}
+
+// Glyphs turning into letters: each letter, a random while after it has
+// formed, swaps cell by cell (along a ragged front) from its glyph to the
+// English letter, shedding a little dust.
+function morphOf(glyph, latin, cells, wind) {
+  const {img} = glyph;
+  const ga = glyph.g.getImageData(0, 0, img.width, img.height).data;
+  const la = latin.g.getImageData(0, 0, img.width, img.height).data;
+  const c = Math.max(1, Math.round(1.6 * dpr));
+  // when each letter has fully formed
+  const formed = glyph.letters.map(() => 0);
+  const which = (px, py) => glyph.letters.findIndex(L => px >= L.x0 && px < L.x1 && py >= L.y0 && py < L.y1);
+  for (const cell of cells) {
+    const i = which(cell.pageX, cell.pageY);
+    if (i >= 0) formed[i] = Math.max(formed[i], cell.t);
+  }
+  const at = formed.map(f => f + 0.15 + Math.random() * 2.2);
+  const events = [];
+  for (let y = 0; y < img.height; y += c) {
+    for (let x = 0; x < img.width; x += c) {
+      const px = Math.min(img.width - 1, x + (c >> 1)), py = Math.min(img.height - 1, y + (c >> 1));
+      const p = (py * img.width + px) * 4 + 3;
+      if (ga[p] < 6 && la[p] < 6) continue;
+      const pageX = glyph.x + (x + c / 2) / dpr, pageY = glyph.y + (y + c / 2) / dpr;
+      const i = which(pageX, pageY);
+      if (i < 0) continue;
+      events.push({x, y, c, a: ga[p], pageX, pageY, t: at[i] + 0.35 * ragged(pageX * 3, pageY * 3, wind.seed + 41)});
+    }
+  }
+  events.sort((p, q) => p.t - q.t);
+  return events;
 }
 
 // One step of a loose grain on the current.
@@ -322,12 +386,21 @@ function frame(now) {
         const cell = cells[job.next++];
         job.bg.drawImage(copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
       }
-      if (job.next < cells.length || !job.shownOnce) {
-        ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
-        // once complete, hand over to the page's own text, one frame later
-        if (job.next >= cells.length) { job.done(); job.shownOnce = true; }
-        jobs[kept++] = job;
+      // then, glyph by glyph, into English letters
+      if (job.morph) {
+        while (job.m < job.morph.length && job.morph[job.m].t <= job.age) {
+          const e = job.morph[job.m++];
+          job.bg.clearRect(e.x, e.y, e.c, e.c);
+          job.bg.drawImage(job.latin.img, e.x, e.y, e.c, e.c, e.x, e.y, e.c, e.c);
+          if (e.a > 50 && Math.random() < job.share) addGrain(loose(e.pageX, e.pageY, job.wind, e.a * 0.8));
+        }
       }
+      const finished = job.next >= cells.length && (!job.morph || job.m >= job.morph.length);
+      if (finished && job.shownOnce) continue;
+      ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
+      // once complete, hand over to the page's own text, one frame later
+      if (finished) { job.done(); job.shownOnce = true; }
+      jobs[kept++] = job;
     }
   }
   jobs.length = kept;
