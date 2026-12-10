@@ -1,9 +1,9 @@
 /* Murky water: silt brown ground, every word in old gold, carved like an inscription. */
 @font-face { font-family: Cinzel; font-weight: 400; font-display: swap; src: url(./fonts/cinzel-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: Cinzel; font-weight: 600; font-display: swap; src: url(./fonts/cinzel-latin-600-normal.woff2) format("woff2"); }
-:root { color-scheme: dark; background: #2b1f12; color: #e6c068;
-  --ink: #e6c068;
-  --gold-glow: rgba(226, 164, 64, .45);
+:root { color-scheme: dark; background: #2b1f12; color: #f8e6b0;
+  --ink: #f8e6b0;
+  --gold-glow: rgba(240, 190, 90, .5);
   --eye: #8fd0ff;
   --eye-glow: #2f8cff;
   --font: Cinzel, "Trajan Pro", "Palatino Linotype", Palatino, Georgia, serif;
@@ -32,9 +32,8 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 /* The answer gathers out of the sand in the middle of the screen. */
 output { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(28ch, 88vw); text-align: center; text-wrap: balance;
   font-size: clamp(28px, 4.3vw, 48px); font-weight: 600; line-height: 1.35; color: var(--ink);
-  text-shadow: 0 0 1px #fff3, 0 0 14px var(--gold-glow), 0 0 34px rgba(190, 120, 30, .3), 0 2px 18px #000;
+  text-shadow: 0 0 1px #fff8, 0 0 12px var(--gold-glow), 0 0 30px rgba(230, 170, 70, .3);
   opacity: 0; pointer-events: auto; }
-output::before { content: ""; position: absolute; inset: -40% -25%; z-index: -1; background: radial-gradient(closest-side, rgba(20, 12, 4, .55), transparent); }
 output.shown { opacity: 1; }
 output span { opacity: 0; transition: opacity .8s ease; }
 output span.in { opacity: 1; }
