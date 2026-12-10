@@ -408,7 +408,8 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
   const letters = [];
   let lineHeight = size * 1.35;
   elements.forEach((e, i) => {
-    const st = styles[i], b = boxes[i], text = e.textContent;
+    const st = styles[i], b = boxes[i];
+    const text = st.textTransform === 'uppercase' ? e.textContent.toUpperCase() : e.textContent;
     if (!b.width) return;
     const fs = parseFloat(st.fontSize) || 20;
     g.font = fontOf(st);
@@ -611,5 +612,5 @@ function hide(element) {
 
 export const ready = Promise.all([
   document.fonts?.load?.('600 30px Cinzel'),
-  document.fonts?.load?.('30px UnifrakturMaguntia'),
+  document.fonts?.load?.('30px "Lexend Zetta"'),
 ]).catch(() => {});
