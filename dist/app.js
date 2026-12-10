@@ -125,22 +125,38 @@ document.addEventListener('pointerdown', () => skip?.());
 document.addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'Enter') skip?.(); });
 
 // ---------- where answers come from ----------
-// The reply server (NeoLink's, see README) answers in the Navigator's voice at
-// /navigator. Until a server with that route is deployed, it answers at /reply.
-// When the server cannot be reached, a small model is loaded into the browser.
-const replyServer = 'https://neolink-oracle-14883962202.us-central1.run.app';
-let useServer = Boolean(replyServer);
-let route = '/navigator';
+// Navigator's own reply server (server/) answers in the creature's voice.
+// Until it is deployed, or whenever it cannot be reached, NeoLink's reply
+// server stands in (NeoLink's voice). Both allow pages on laozhuca.github.io.
+// When neither answers, a small model is loaded into the browser.
+const servers = [
+  'https://navigator-oracle-14883962202.us-central1.run.app',
+  'https://neolink-oracle-14883962202.us-central1.run.app'
+];
 
-async function askServer(text) {
+async function healthy(server) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    return (await fetch(server + '/health', {cache: 'no-store', signal: stop.signal})).ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The first server that answers, or null. Checking also wakes it from sleep.
+async function findServer() {
+  const answers = await Promise.all(servers.map(healthy));
+  return servers[answers.indexOf(true)] ?? null;
+}
+
+async function askServer(server, text) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 20000);
   try {
-    let response = await fetch(replyServer + route, {method: 'POST', body: text, signal: stop.signal});
-    if (response.status === 404 && route !== '/reply') {
-      route = '/reply';
-      response = await fetch(replyServer + route, {method: 'POST', body: text, signal: stop.signal});
-    }
+    const response = await fetch(server + '/reply', {method: 'POST', body: text, signal: stop.signal});
     const data = await response.json();
     if (response.ok && data.answer) return data.answer;
     if (response.status === 429) return 'The water is too stirred. Wait a little, then ask again.';
@@ -150,18 +166,6 @@ async function askServer(text) {
     clearTimeout(timer);
   }
   return null;
-}
-
-async function serverAnswers() {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 4000);
-  try {
-    return (await fetch(replyServer + '/health', {cache: 'no-store', signal: stop.signal})).ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 let worker, pending;
@@ -181,7 +185,6 @@ function startWorker() {
   };
 }
 function askBrowser(text) {
-  useServer = false;
   if (!worker) startWorker();
   return new Promise(resolve => {
     pending = resolve;
@@ -189,12 +192,11 @@ function askBrowser(text) {
   });
 }
 
-// Wake the server (it sleeps when idle); where it is blocked, warm up the
+// Wake the servers (they sleep when idle); where none answers, warm up the
 // browser model in the background instead.
-const serverCheck = useServer ? serverAnswers() : Promise.resolve(false);
-serverCheck.then(ok => {
-  if (ok) return;
-  useServer = false;
+const serverCheck = findServer();
+serverCheck.then(server => {
+  if (server) return;
   navigator.storage?.persist?.().catch(() => {});
   try {
     startWorker();
@@ -203,8 +205,9 @@ serverCheck.then(ok => {
 });
 
 async function getAnswer(text) {
-  if (useServer && await serverCheck) {
-    const answer = await askServer(text);
+  const server = await serverCheck;
+  if (server) {
+    const answer = await askServer(server, text);
     if (answer) return answer;
   }
   return askBrowser(text);
