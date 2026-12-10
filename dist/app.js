@@ -207,7 +207,7 @@ async function askServer(server, text) {
 let worker, pending;
 function startWorker() {
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  worker = new Worker(new URL('./model.js?v=1' + (apple ? '&cpu&small' : ''), import.meta.url), {type: 'module'});
+  worker = new Worker(new URL('./model.js?v=2' + (apple ? '&cpu&small' : ''), import.meta.url), {type: 'module'});
   worker.onmessage = ({data}) => {
     if (data.ready || typeof data.progress === 'number') return;
     pending?.(data.error ? 'The thought was lost in the silt. Ask again.' : data.answer);
