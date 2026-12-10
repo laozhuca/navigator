@@ -17,7 +17,9 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.38;      // fog density
-const CLOSE = new THREE.Vector3(0, -0.25, -2.7);   // where it stops in front of the camera
+// Where it stops: 4.2 away, the closest it ever comes to the camera in the swim
+// test, so the water looks as murky as it does there.
+const CLOSE = new THREE.Vector3(0, -0.25, -4.2);
 
 export function createScene(canvas, onProgress = () => {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -64,10 +66,11 @@ export function createScene(canvas, onProgress = () => {}) {
   const specks = new THREE.Points(pg, new THREE.PointsMaterial({color: 0x9c7c50, size: 0.018, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.8, depthWrite: false}));
   scene.add(specks);
   const clouds = [];
+  // As in the swim test: the clouds drift slowly round the place where the creature is seen.
   for (let i = 0; i < 60; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.16 + Math.random() * 0.18, depthWrite: false}));
     s.scale.setScalar(1.5 + Math.random() * 3);
-    s.userData = {x: (Math.random() - .5) * 10, y: (Math.random() - .5) * 4, z: -1.5 - Math.random() * 9, ph: Math.random() * 6, w: 0.05 + Math.random() * 0.1};
+    s.userData = {a: Math.random() * Math.PI * 2, r: 0.5 + Math.random() * 4.5, y: (Math.random() - 0.5) * 3, w: 0.01 + Math.random() * 0.03, ph: Math.random() * 6};
     scene.add(s); clouds.push(s);
   }
 
@@ -326,7 +329,8 @@ export function createScene(canvas, onProgress = () => {}) {
     specks.rotation.y = Math.sin(t * 0.03) * 0.05;
     for (const s of clouds) {
       const u = s.userData;
-      s.position.set(u.x + Math.sin(t * u.w + u.ph) * 1.2, u.y + Math.sin(t * 0.15 + u.ph) * 0.3, u.z);
+      const a = u.a + t * u.w;
+      s.position.set(CLOSE.x + Math.cos(a) * u.r, CLOSE.y + u.y + Math.sin(t * 0.15 + u.ph) * 0.3, CLOSE.z + Math.sin(a) * u.r);
     }
 
     composer.render();
