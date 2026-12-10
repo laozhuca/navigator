@@ -3,7 +3,7 @@
 //
 //   gather(element)        grains fly in and settle into the element's text
 //   scatter(elements)      the elements crumble, left to right, into grains
-//   gatherAt / scatterAt   the same for text drawn at a given place (the input)
+//   scatterAt              the same for text at a given place (deleted letters)
 
 const canvas = document.createElement('canvas');
 canvas.id = 'sand';
@@ -14,7 +14,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const GOLD = ['#f6dc8c', '#e8c068', '#d6a64a', '#b9852f', '#fff0b8'];
 const grains = [];
-const MAX = 14000;
+const MAX = 40000;
 let dpr = 1, width = 0, height = 0, running = false, last = 0;
 
 function resize() {
@@ -58,7 +58,7 @@ function shape(text, left, top, style, middle = false) {
   pen.textBaseline = 'alphabetic';
   pen.fillText(text, pad, pad + ascent);
   const data = pen.getImageData(0, 0, w, h).data;
-  const step = Math.max(1.5, size / 15);
+  const step = Math.max(1.1, size / 26);
   const points = [];
   for (let y = 0; y < h; y += step) {
     for (let x = 0; x < w; x += step) {
@@ -94,15 +94,14 @@ function add(list) {
   }
 }
 
-// Grains blow in from the murk to the left and below, and settle into the text.
+// Grains float up out of the murk below, from either side, and settle into the text.
 function gatherPoints(points, duration) {
   if (still.matches) return;
   add(points.map(([x, y]) => {
     const g = grain(x, y);
     const reach = 40 + Math.random() * 110;
-    const a = Math.PI * (0.55 + Math.random() * 0.75);   // from the left, a little below
-    g.sx = x + Math.cos(a) * reach;
-    g.sy = y - Math.sin(a) * reach * 0.6 + 30 * Math.random();
+    g.sx = x + (Math.random() < 0.5 ? -1 : 1) * reach * (0.4 + Math.random() * 0.6);
+    g.sy = y + 20 + Math.random() * reach * 0.8;
     g.x = g.sx;
     g.y = g.sy;
     g.mode = 0;
@@ -112,17 +111,17 @@ function gatherPoints(points, duration) {
   }));
 }
 
-// Grains come loose and drift away on a slow current, sinking as they go.
+// Grains come loose and float away upwards and sideways on a slow current.
 // `sweep` spreads the crumbling across the width, left to right.
-function scatterPoints(points, {from = 0, sweep = 0, span = 1, sink = 1} = {}) {
+function scatterPoints(points, {from = 0, sweep = 0, span = 1, rise = 1} = {}) {
   if (still.matches) return;
   add(points.map(([x, y]) => {
     const g = grain(x, y);
     g.mode = 1;
     g.delay = from + sweep * ((x - span[0]) / Math.max(1, span[1] - span[0])) + Math.random() * 0.12;
-    g.vx = 14 + Math.random() * 46;
-    g.vy = -18 + Math.random() * 22;
-    g.sink = (20 + Math.random() * 40) * sink;
+    g.vx = (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 50);
+    g.vy = -4 - Math.random() * 18;
+    g.lift = (14 + Math.random() * 30) * rise;
     g.life = 1.6 + Math.random() * 1.6;
     return g;
   }));
@@ -150,7 +149,7 @@ function frame(now) {
       fade = k < 0.15 ? k / 0.15 : k < 1 ? 1 : 1 - (t - g.life * 0.75) / (g.life * 0.25);
     } else {
       if (t < 0) { draw(g, 1); continue; }
-      g.vy += g.sink * dt;
+      g.vy -= g.lift * dt;
       g.vx *= 1 - 0.25 * dt;
       g.x += (g.vx + Math.sin(g.age * 3 + g.ty) * 12) * dt;
       g.y += g.vy * dt;
@@ -179,7 +178,7 @@ export function gather(element, duration = 1.1) {
 
 // Crumble the elements, sweeping left to right over `sweep` seconds; each
 // element is hidden at the moment its sand comes loose.
-export function scatter(elements, {sweep = 0.9, sink = 1} = {}) {
+export function scatter(elements, {sweep = 0.9, rise = 1} = {}) {
   elements = [...elements].filter(e => e.textContent.trim());
   if (!elements.length) return;
   const boxes = elements.map(e => e.getBoundingClientRect());
@@ -187,21 +186,18 @@ export function scatter(elements, {sweep = 0.9, sink = 1} = {}) {
   elements.forEach((element, i) => {
     const points = shapeOf(element);
     const from = still.matches ? 0 : sweep * ((boxes[i].left - span[0]) / Math.max(1, span[1] - span[0]));
-    scatterPoints(points, {sweep, span, sink});
+    scatterPoints(points, {sweep, span, rise});
     element.style.transition = 'opacity .35s ease';
     setTimeout(() => { element.style.opacity = '0'; }, from * 1000);
   });
 }
 
 // Text drawn in an input: `middle` is the height of the input's centre line.
-export function gatherAt(text, left, middle, style, duration = 0.5) {
-  gatherPoints(shape(text, left, middle, style, true), duration);
-}
 export function scatterAt(text, left, middle, style) {
   const points = shape(text, left, middle, style, true);
   if (!points.length) return;
   const xs = points.map(p => p[0]);
-  scatterPoints(points, {sweep: 0.2, span: [Math.min(...xs), Math.max(...xs)], sink: 1.4});
+  scatterPoints(points, {sweep: 0.2, span: [Math.min(...xs), Math.max(...xs)], rise: 1.2});
 }
 
 export const ready = document.fonts?.load?.('600 30px Cinzel').catch(() => {}) ?? Promise.resolve();
