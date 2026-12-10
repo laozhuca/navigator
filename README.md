@@ -14,8 +14,22 @@ Open http://localhost:8000.
 
 ## Where answers come from
 
-Like NeoLink, each question goes to NeoLink's reply server, which asks DeepSeek V4 Flash through OpenRouter. Navigator asks at `/navigator`, which answers in the creature's voice. Until a server with that route is deployed, the page falls back to `/reply` (NeoLink's voice). Both pages are on `laozhuca.github.io`, so the server's origin check already allows this one.
+Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for one or two lines in the creature's voice. Messages leave the device; the server does not log them.
 
-When the server cannot be reached, the page loads Transformers.js and a small SmolLM2 model into the browser (`dist/model.js`), as NeoLink does.
+When that server cannot be reached (or before it has been deployed), NeoLink's reply server stands in and answers in NeoLink's voice. When neither answers, the page loads Transformers.js and a small SmolLM2 model into the browser (`dist/model.js`), as NeoLink does.
+
+## Reply server
+
+`server/navigator.py` is a copy of NeoLink's reply server with only the creature's voice. It uses only the Python standard library, holds the OpenRouter key, answers only `https://laozhuca.github.io`, allows each visitor 6 messages a minute and 200 a day, stops after 5,000 replies a day, and refuses messages over 500 characters. The counts live in memory, so it runs as a single Cloud Run instance.
+
+To deploy it (needs `gcloud` signed in to the project):
+
+    PROJECT=your-project server/deploy.sh
+
+The first run asks for an OpenRouter key and stores it in Secret Manager as `NAVIGATOR_OPENROUTER_KEY`. Use a key made for Navigator, with a credit limit set in OpenRouter: the server is public, and that limit caps what it can spend. Deployed to NeoLink's project and region, the service gets the address the page already expects (`https://navigator-oracle-14883962202.us-central1.run.app`). Deployed anywhere else, put the printed address first in `servers` in `dist/app.js`.
+
+To run it locally:
+
+    OPENROUTER_API_KEY=... ALLOWED_ORIGINS=http://localhost:8000 python3 server/navigator.py
 
 GitHub Pages serves the contents of `dist` from the root of the gh-pages branch.

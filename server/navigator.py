@@ -1,0 +1,196 @@
+"""Navigator's reply server: one or two short, eerie lines from DeepSeek V4 Flash,
+in the voice of the creature that lives in the murky water.
+
+Copied from NeoLink's reply server, with its own voice, key and limits.
+
+The page is public, so the OpenRouter key lives here, never in the page. Only
+the site's origin is answered, each visitor may send a few messages a minute
+and a day, and the whole server stops answering after a daily total. Counts
+are kept in memory: run a single instance (deploy.sh sets --max-instances=1).
+
+Uses only the standard library, so the container needs nothing installed.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+OPENROUTER_URL = os.getenv("OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+MODEL = os.getenv("MODEL", "deepseek/deepseek-v4-flash")
+ALLOWED_ORIGINS = {o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS", "https://laozhuca.github.io").split(",") if o.strip()}
+MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "500"))
+PER_VISITOR_PER_MINUTE = int(os.getenv("PER_VISITOR_PER_MINUTE", "6"))
+PER_VISITOR_PER_DAY = int(os.getenv("PER_VISITOR_PER_DAY", "200"))
+MAX_DAILY_REPLIES = int(os.getenv("MAX_DAILY_REPLIES", "5000"))
+TIMEOUT_SECONDS = float(os.getenv("TIMEOUT_SECONDS", "20"))
+
+SYSTEM = """You are the Navigator, an ancient creature with a vast brain that drifts in murky brown water and hears the thoughts of whoever speaks to it.
+Answer every message with one or two short, eerie lines, never more than 24 words in all.
+Speak as something old, wet and patient: of currents, depths, silt, drowned things, slow time, and where the asker is drifting. Be vivid and surprising; vary the shape of every answer.
+Never explain, never give plain advice or facts, never ask what they need, never mention being an AI or a model.
+Answer in the same language as the message; when that is unclear, answer in English."""
+
+log = logging.getLogger("navigator")
+
+
+class Limits:
+    """Per-visitor and whole-server counts for the current UTC day."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.day = ""
+        self.total = 0
+        self.daily: dict[str, int] = defaultdict(int)
+        self.recent: dict[str, deque] = defaultdict(deque)
+
+    def allow(self, visitor: str, now: float | None = None) -> str | None:
+        """None if this visitor may ask now, else why not."""
+        now = time.time() if now is None else now
+        with self.lock:
+            day = time.strftime("%Y-%m-%d", time.gmtime(now))
+            if day != self.day:
+                self.day, self.total = day, 0
+                self.daily.clear()
+                self.recent.clear()
+            if self.total >= MAX_DAILY_REPLIES:
+                return "The water is too dark today. Come back tomorrow."
+            if self.daily[visitor] >= PER_VISITOR_PER_DAY:
+                return "I have heard enough of your thoughts for one day."
+            recent = self.recent[visitor]
+            while recent and now - recent[0] > 60:
+                recent.popleft()
+            if len(recent) >= PER_VISITOR_PER_MINUTE:
+                return "The water is too stirred. Wait a little, then ask again."
+            recent.append(now)
+            self.daily[visitor] += 1
+            self.total += 1
+            return None
+
+
+limits = Limits()
+
+
+def clean(text: str) -> str:
+    """One line, no wrapping quotes or markdown, at most about 240 characters."""
+    line = " ".join(text.split())
+    line = re.sub(r"^[\s\"'“”‘’«»*_`#>-]+|[\s\"'“”‘’«»*_`]+$", "", line)
+    if len(line) > 240:
+        line = line[:240].rsplit(" ", 1)[0] + "…"
+    return line
+
+
+def ask_model(message: str) -> str:
+    body = {
+        "model": MODEL,
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": message}],
+        "max_tokens": 100,
+        "temperature": 0.95,
+        # The model reasons before answering unless told not to; a line this
+        # short does not need it, and it would add seconds.
+        "reasoning": {"enabled": False},
+    }
+    request = urllib.request.Request(OPENROUTER_URL, json.dumps(body).encode(), {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "X-Title": "Navigator",
+    })
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        data = json.load(response)
+    return clean(data["choices"][0]["message"].get("content") or "")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Navigator"
+
+    def _cors(self) -> bool:
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            return True
+        return False
+
+    def _send(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self.send_response(status)
+        self._cors()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        if self._cors():
+            self.send_header("Access-Control-Allow-Methods", "POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        # The page calls this on open to wake the server; it is free and unlimited.
+        if self.path == "/health":
+            self._send(200, {"ok": True})
+        else:
+            self._send(404, {"error": "Not found."})
+
+    def do_POST(self) -> None:
+        if self.path != "/reply":
+            return self._send(404, {"error": "Not found."})
+        if self.headers.get("Origin", "") not in ALLOWED_ORIGINS:
+            return self._send(403, {"error": "Not from Navigator."})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if size <= 0 or size > MAX_MESSAGE_CHARS * 4 + 64:
+            return self._send(413, {"error": "The message is too long."})
+        try:
+            raw = self.rfile.read(size).decode("utf-8")
+            # Sent as text/plain so the browser need not ask permission first.
+            message = (json.loads(raw).get("message") if raw.lstrip().startswith("{") else raw).strip()
+        except (ValueError, AttributeError):
+            return self._send(400, {"error": "Unreadable message."})
+        if not message or len(message) > MAX_MESSAGE_CHARS:
+            return self._send(413 if message else 400, {"error": "The message is too long." if message else "Empty message."})
+        # Cloud Run puts the caller's address first in X-Forwarded-For.
+        visitor = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        refusal = limits.allow(visitor)
+        if refusal:
+            return self._send(429, {"error": refusal})
+        try:
+            answer = ask_model(message)
+        except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as error:
+            log.warning("model call failed: %s", error)
+            return self._send(502, {"error": "The thought was lost in the silt."})
+        if not answer:
+            return self._send(502, {"error": "The thought was lost in the silt."})
+        self._send(200, {"answer": answer})
+
+    def log_message(self, fmt: str, *args) -> None:
+        # Request lines only; messages themselves are never logged.
+        log.info("%s %s", self.address_string(), fmt % args)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    if not OPENROUTER_API_KEY:
+        log.warning("OPENROUTER_API_KEY is not set; every reply will fail")
+    port = int(os.getenv("PORT", "8080"))
+    log.info("listening on %s for %s, model %s", port, ", ".join(sorted(ALLOWED_ORIGINS)), MODEL)
+    ThreadingHTTPServer(("", port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
