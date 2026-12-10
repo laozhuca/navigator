@@ -100,7 +100,30 @@ export function createScene(canvas, onProgress = () => {}) {
   for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 16; pp[i * 3 + 1] = (Math.random() - .5) * 8; pp[i * 3 + 2] = 4 - Math.random() * 16; }
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
-  const specks = new THREE.Points(pg, new THREE.PointsMaterial({color: 0x9c7c50, size: 0.018, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.8, depthWrite: false}));
+  // Golden sparkles: each speck glints now and then, on its own beat. The
+  // glint goes above 1 so the bloom catches it.
+  const pc = new Float32Array(N * 3), glint = new Float32Array(N * 2);
+  // They shine through the murk a little: not hidden by the fog, but
+  // dimmer the farther away they are.
+  const near = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    glint[i * 2] = Math.random() * 100; glint[i * 2 + 1] = 0.4 + Math.random() * 1.4;
+    const d = Math.hypot(pp[i * 3], pp[i * 3 + 1], pp[i * 3 + 2]);
+    // (and none right against the lens, where one would be a big blur)
+    near[i] = THREE.MathUtils.smoothstep(d, 0.8, 2) / (1 + (d / 3.5) ** 2);
+  }
+  pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+  const GOLD = [1.0, 0.78, 0.38];
+  function sparkle(t) {
+    for (let i = 0; i < N; i++) {
+      const w = Math.sin(t * glint[i * 2 + 1] + glint[i * 2]);
+      const b = near[i] * (0.6 + (w > 0 ? 3.5 * w ** 16 : 0));
+      pc[i * 3] = GOLD[0] * b; pc[i * 3 + 1] = GOLD[1] * b; pc[i * 3 + 2] = GOLD[2] * b;
+    }
+    pg.attributes.color.needsUpdate = true;
+  }
+  sparkle(0);
+  const specks = new THREE.Points(pg, new THREE.PointsMaterial({vertexColors: true, fog: false, size: 0.02, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.9, depthWrite: false}));
   scene.add(specks);
   const clouds = [];
   // As in the swim test: the clouds drift slowly round the place where the creature is seen.
@@ -427,6 +450,7 @@ export function createScene(canvas, onProgress = () => {}) {
       camera.rotation.z = Math.sin(t * 0.13) * 0.01;
     }
 
+    sparkle(t);
     specks.position.y = Math.sin(t * 0.2) * 0.1;
     specks.rotation.y = Math.sin(t * 0.03) * 0.05;
     for (const s of clouds) {
