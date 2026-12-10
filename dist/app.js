@@ -20,12 +20,8 @@ function setBusy(active) {
 }
 
 // ---------- the water and the creature ----------
-let progressShown = false;
+// The number is shown as it is (fading in with the line); it only turns to sand when loading ends.
 function showProgress(share) {
-  if (!progressShown && document.documentElement.classList.contains('loading')) {
-    progressShown = true;
-    requestAnimationFrame(() => sand.gather(progress.lastChild, {sweep: 0.3}));
-  }
   const percent = Math.round(share * 100);
   progress.style.setProperty('--loaded', share);
   progress.setAttribute('aria-valuenow', percent);
