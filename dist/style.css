@@ -12,7 +12,10 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 #water { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-main { position: fixed; inset: 0; pointer-events: none; padding: max(22px, env(safe-area-inset-top)) clamp(18px, 3vw, 54px) max(22px, env(safe-area-inset-bottom)); }
+main { position: fixed; inset: 0; z-index: 2; pointer-events: none; padding: calc(var(--ot, 0px) + 14px) calc(var(--or, 0px) + clamp(12px, 2vw, 30px)) calc(var(--ob, 0px) + 14px) calc(var(--ol, 0px) + clamp(12px, 2vw, 30px)); }
+
+/* The stone frame around the window (frame.js): over the water, under the words and the sand. */
+#frame { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
 
 /* The prompt sits at the top, as plain text with a soft block cursor. */
 form { position: relative; overflow: hidden; pointer-events: auto; margin-right: 34px; }
@@ -25,13 +28,13 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 .busy #cursor { visibility: hidden; }
 
 /* Grains of gold sand, drawn over everything (sand.js). */
-#sand { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#sand { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 
 /* A sent question crumbles into sand that sinks into the water. */
 #sinking { position: fixed; white-space: pre; color: var(--ink); letter-spacing: .02em; pointer-events: none; text-shadow: var(--glow); }
 
 /* The answer gathers out of the sand in the middle of the screen. */
-output { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(28ch, 88vw); text-align: center; text-wrap: balance;
+output { position: fixed; left: calc((var(--ol, 0px) + 100vw - var(--or, 0px)) / 2); top: calc((var(--ot, 0px) + 100% - var(--ob, 0px)) / 2); transform: translate(-50%, -50%); width: min(28ch, calc((100vw - var(--ol, 0px) - var(--or, 0px)) * .9)); text-align: center; text-wrap: balance;
   font-size: clamp(28px, 4.3vw, 48px); font-weight: 600; line-height: 1.35; color: var(--ink);
   text-shadow: 0 0 1px #fff8, 0 0 12px var(--gold-glow), 0 0 30px rgba(230, 170, 70, .3);
   opacity: 0; pointer-events: auto; }
@@ -40,7 +43,7 @@ output span { opacity: 0; transition: opacity .8s ease; }
 output span.in { opacity: 1; }
 
 /* While the creature loads, a thin line of light spreads across the middle. */
-#progress { display: none; position: fixed; left: clamp(18px, 3vw, 54px); right: clamp(18px, 3vw, 54px); top: 50%; height: 2px; background: #1c140b; }
+#progress { display: none; position: fixed; left: calc(var(--ol, 0px) + clamp(12px, 2vw, 30px)); right: calc(var(--or, 0px) + clamp(12px, 2vw, 30px)); top: 50%; height: 2px; background: #1c140b; }
 #progress > div { height: 100%; background: var(--eye); transform: scaleX(var(--loaded, 0)); transition: transform .3s ease-out; box-shadow: 0 0 6px 1px var(--eye-glow), 0 0 24px 4px var(--eye-glow); }
 #progress > span { position: absolute; left: 0; right: 0; top: 1.2em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; text-shadow: var(--glow); }
 #progress.full > div { animation: prepare 1.2s ease-in-out infinite alternate; }
@@ -50,7 +53,7 @@ output span.in { opacity: 1; }
 .loading form, .loading #sound { display: none; }
 
 /* Sound on or off: a soft pale dot in the top right corner, dim when muted. */
-#sound { position: fixed; top: max(14px, env(safe-area-inset-top)); right: clamp(10px, 2vw, 40px); width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; pointer-events: auto; }
+#sound { position: fixed; top: calc(var(--ot, 0px) + 6px); right: calc(var(--or, 0px) + 6px); width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; pointer-events: auto; }
 #sound::before { content: ""; position: absolute; inset: 14px; border-radius: 50%; background: var(--eye); filter: blur(2px); box-shadow: 0 0 8px 3px rgba(143, 208, 255, .55); opacity: .7; transition: opacity .3s, box-shadow .3s; }
 #sound:hover::before { opacity: 1; }
 #sound[aria-pressed="false"]::before { opacity: .18; box-shadow: none; }
