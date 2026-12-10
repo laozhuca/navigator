@@ -70,8 +70,12 @@ function shape(text, left, top, style, middle = false) {
   return points;
 }
 
+// Where the element's text itself sits: an element can be wider than its
+// text (the loading figure spans the screen, centred), so measure the text.
+const range = document.createRange();
 function shapeOf(element) {
-  const box = element.getBoundingClientRect();
+  range.selectNodeContents(element);
+  const box = range.getBoundingClientRect();
   if (!box.width) return [];
   return shape(element.textContent, box.left, box.top, getComputedStyle(element));
 }
