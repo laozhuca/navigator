@@ -1,6 +1,6 @@
-// A small veiled figure keeps watch in the lower right of the window, far smaller than the
-// creature. Her clip carries its own cut-out: colour above, coverage below (white = her);
-// a tiny WebGL pass joins the two and hazes her into the murky water.
+// A small veiled figure stands outside the tank, in front of the frame's lower right corner,
+// far smaller than the creature. Her clip carries its own cut-out: colour above, coverage below (white = her);
+// a tiny WebGL pass joins the two.
 
 const canvas = document.createElement('canvas');
 canvas.id = 'servant';
@@ -25,9 +25,7 @@ if (gl) {
       vec3 c = texture2D(clip, vec2(uv.x, uv.y * .5)).rgb;
       float a = texture2D(clip, vec2(uv.x, .5 + uv.y * .5)).g;
       a = smoothstep(.06, .94, a);
-      // seen through murky water: dimmer, browner, softest at the bottom where the sill hides her
-      c = mix(c * vec3(.92, .84, .7), vec3(.18, .12, .06), .22);
-      a *= smoothstep(1., .9, uv.y) * .96;
+      c *= vec3(1., .96, .9);   // the same warm light as the room
       gl_FragColor = vec4(c * a, a);
     }`));
   gl.linkProgram(program);
