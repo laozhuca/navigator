@@ -138,6 +138,33 @@ function gild(mask, size, color) {
 // The same warm glow as gild's, around whatever faces are drawn on `from`:
 // text still forming (or turning from glyphs into letters) glows around
 // exactly what is there, never cut off at the edge of a letter's share.
+// The flare of what has just formed: a hot, bright glow added on top, which
+// fades by half every 0.3 seconds. Drawn over the gold, so the new glyph
+// itself burns white-hot for a moment too.
+function flareOf(job, out) {
+  const fg = job.fresh.getContext('2d');
+  const dt = Math.max(0, job.age - job.flareAge);
+  job.flareAge = job.age;
+  fg.globalCompositeOperation = 'destination-in';
+  fg.fillStyle = `rgba(0, 0, 0, ${Math.pow(0.5, dt / 0.3)})`;
+  fg.fillRect(0, 0, job.fresh.width, job.fresh.height);
+  fg.globalCompositeOperation = 'source-over';
+  const lg = job.flare.getContext('2d');
+  lg.clearRect(0, 0, job.flare.width, job.flare.height);
+  lg.shadowColor = 'rgba(255, 240, 200, 1)';
+  lg.shadowBlur = job.u * 0.14;
+  lg.drawImage(job.fresh, 0, 0);
+  lg.drawImage(job.fresh, 0, 0);
+  lg.shadowColor = 'rgba(255, 205, 120, 1)';
+  lg.shadowBlur = job.u * 0.45;
+  lg.drawImage(job.fresh, 0, 0);
+  lg.shadowColor = 'transparent';
+  out.save();
+  out.globalCompositeOperation = 'lighter';
+  out.drawImage(job.flare, job.copy.x * dpr, job.copy.y * dpr, job.build.width, job.build.height);
+  out.restore();
+}
+
 // Worked out at half size (it is soft anyway): a quarter of the work.
 function glowAround(to, from, u) {
   const g = to.getContext('2d');
@@ -369,10 +396,13 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
   const faces = gilded && copy.img.face && latin.img.face;
   const glow = faces ? document.createElement('canvas') : null;
   if (glow) { glow.width = Math.ceil(build.width / 2); glow.height = Math.ceil(build.height / 2); }
+  // what has just formed, fading: it flares brighter as it first appears
+  const fresh = glow ? document.createElement('canvas') : null, flare = glow ? document.createElement('canvas') : null;
+  if (fresh) { fresh.width = flare.width = glow.width; fresh.height = flare.height = glow.height; }
   return new Promise(resolve => {
     const job = {mode: 'in', hold: gilded, gilded, elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
       morph: copy === latin ? null : morphOf(copy, latin, cells, wind, beats?.end), m: 0, clock: beats?.clock,
-      src: faces ? copy.img.face : copy.img, latinSrc: faces ? latin.img.face : latin.img, glow, glowAt: -1, u: copy.img.u,
+      src: faces ? copy.img.face : copy.img, latinSrc: faces ? latin.img.face : latin.img, glow, glowAt: -1, u: copy.img.u, fresh, flare, freshUntil: -1, flareAge: 0,
       share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
       done: () => { if (!gilded) show(); resolve(); }, cancel: resolve};
     for (const [cell, g] of flights) {
@@ -568,6 +598,10 @@ function frame(now) {
       while (job.next < cells.length && cells[job.next].t <= job.age) {
         const cell = cells[job.next++];
         job.bg.drawImage(job.src || copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
+        if (job.fresh) {
+          job.fresh.getContext('2d').drawImage(job.src, cell.x, cell.y, cell.c, cell.c, cell.x / 2, cell.y / 2, cell.c / 2, cell.c / 2);
+          job.freshUntil = job.age + 1.6;
+        }
         changed = true;
       }
       // then, glyph by glyph, into English letters
@@ -601,6 +635,7 @@ function frame(now) {
         }
       }
       ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
+      if (job.fresh && job.age < job.freshUntil) flareOf(job, ctx);
       // once complete, hand over to the page's own text, one frame later
       if (finished && !job.shownOnce) { job.done(); job.shownOnce = true; }
       jobs[kept++] = job;
