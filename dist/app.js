@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=17';
-import * as sand from './sand.js?v=19';
+import * as sand from './sand.js?v=20';
 import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=4';
 
 const input = document.querySelector('#prompt');
