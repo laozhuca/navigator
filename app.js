@@ -1,4 +1,4 @@
-import {createScene} from './scene.js?v=1';
+import {createScene} from './scene.js?v=2';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');

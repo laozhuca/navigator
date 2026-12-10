@@ -15,8 +15,8 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-const MURK = 0.38;      // fog density while the creature hides
-const REVEAL = 0.22;    // ... and while it is close to the glass
+// Water, light and creature exactly as in the swim test.
+const MURK = 0.38;      // fog density
 const CLOSE = new THREE.Vector3(0, -0.25, -2.7);   // where it stops in front of the camera
 
 export function createScene(canvas, onProgress = () => {}) {
@@ -31,7 +31,7 @@ export function createScene(canvas, onProgress = () => {}) {
   scene.background = murk;
   scene.fog = new THREE.FogExp2(murk, MURK);
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 60);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
   camera.position.set(0, 0, 0);
 
   const composer = new EffectComposer(renderer);
@@ -42,12 +42,11 @@ export function createScene(canvas, onProgress = () => {}) {
 
   scene.add(new THREE.HemisphereLight(0x9a7f58, 0x1c1309, 0.8));
   const sun = new THREE.DirectionalLight(0xd8b07a, 1.0);
-  sun.position.set(1, 6, 2);
+  sun.position.set(2, 6, 3);
   scene.add(sun);
-  // a dim lamp by the camera, so the creature is lit when it comes close
-  const lamp = new THREE.PointLight(0xe0b78a, 0, 6, 1.6);
-  lamp.position.set(0.6, 0.8, 0.5);
-  scene.add(lamp);
+  const rim = new THREE.DirectionalLight(0x8a6a44, 0.5);
+  rim.position.set(-3, 1, -4);
+  scene.add(rim);
 
   // ---------- silt ----------
   const soft = (() => {
@@ -57,15 +56,16 @@ export function createScene(canvas, onProgress = () => {}) {
     g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
   })();
-  const N = 4000, pp = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 12; pp[i * 3 + 1] = (Math.random() - .5) * 7; pp[i * 3 + 2] = -Math.random() * 12 + 1; }
+  // same density of specks as the swim test: 5000 in a 16 x 8 x 16 block
+  const N = 5000, pp = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 16; pp[i * 3 + 1] = (Math.random() - .5) * 8; pp[i * 3 + 2] = 4 - Math.random() * 16; }
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
   const specks = new THREE.Points(pg, new THREE.PointsMaterial({color: 0x9c7c50, size: 0.018, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.8, depthWrite: false}));
   scene.add(specks);
   const clouds = [];
-  for (let i = 0; i < 40; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.14 + Math.random() * 0.16, depthWrite: false}));
+  for (let i = 0; i < 60; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.16 + Math.random() * 0.18, depthWrite: false}));
     s.scale.setScalar(1.5 + Math.random() * 3);
     s.userData = {x: (Math.random() - .5) * 10, y: (Math.random() - .5) * 4, z: -1.5 - Math.random() * 9, ph: Math.random() * 6, w: 0.05 + Math.random() * 0.1};
     scene.add(s); clouds.push(s);
@@ -201,6 +201,8 @@ export function createScene(canvas, onProgress = () => {}) {
         m.roughnessMap = null; m.metalnessMap = null;
         m.roughness = 0.95; m.metalness = 0;
         if ('specularIntensity' in m) m.specularIntensity = 0.15;
+        if ('clearcoat' in m) m.clearcoat = 0;
+        if ('sheen' in m) { m.sheen = 0.25; m.sheenRoughness = 1.0; m.sheenColor = new THREE.Color(0xffc8c0); }
         patchMaterial(m);
       });
       for (let i = 0; i < 2; i++) {
@@ -252,7 +254,7 @@ export function createScene(canvas, onProgress = () => {}) {
     return new Promise(resolve => { gone = resolve; });
   }
 
-  let t = 0, last = performance.now(), fog = MURK;
+  let t = 0, last = performance.now();
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
@@ -312,11 +314,6 @@ export function createScene(canvas, onProgress = () => {}) {
     }
     placeEyeLights();
 
-    // the water clears a little while it is near, so you see it for a moment
-    const near = THREE.MathUtils.clamp(1 - (pos.distanceTo(camera.position) - 2.7) / 3.5, 0, 1);
-    fog = THREE.MathUtils.lerp(fog, MURK - (MURK - REVEAL) * near, dt * 2);
-    scene.fog.density = fog;
-    lamp.intensity = 1.6 * near;
 
     // the camera drifts a little, like something held in water
     if (!reduced) {
@@ -343,7 +340,7 @@ export function createScene(canvas, onProgress = () => {}) {
     bloom.setSize(w, h);
     camera.aspect = w / h;
     // on narrow screens pull back so the creature still fits
-    camera.fov = w / h < 0.8 ? 66 : 50;
+    camera.fov = w / h < 0.8 ? 56 : 40;
     camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(canvas);
