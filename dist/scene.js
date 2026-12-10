@@ -41,32 +41,6 @@ export function createScene(canvas, onProgress = () => {}) {
   const plain = new URLSearchParams(location.search).has('plain');
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  // On iPad some pixels come out of the render as invalid values (not a
-  // number, or below zero). The glow's blur then smears each one into a
-  // faint coloured blob. Here any such pixel takes the colour of its valid
-  // neighbours before the glow sees it.
-  const clean = new ShaderPass({
-    uniforms: {tDiffuse: {value: null}, texel: {value: new THREE.Vector2()}},
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      uniform sampler2D tDiffuse;
-      uniform vec2 texel;
-      varying vec2 vUv;
-      bool ok(float v) { return v >= 0.0 && v <= 64.0; }   // false for NaN too
-      bool ok(vec4 c) { return ok(c.r) && ok(c.g) && ok(c.b) && ok(c.a); }
-      void main() {
-        vec4 c = texture2D(tDiffuse, vUv);
-        if (ok(c)) { gl_FragColor = c; return; }
-        vec4 sum = vec4(0.0); float n = 0.0;
-        vec4 s;
-        s = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)); if (ok(s)) { sum += s; n += 1.0; }
-        s = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)); if (ok(s)) { sum += s; n += 1.0; }
-        s = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)); if (ok(s)) { sum += s; n += 1.0; }
-        s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)); if (ok(s)) { sum += s; n += 1.0; }
-        gl_FragColor = n > 0.0 ? sum / n : vec4(0.0, 0.0, 0.0, 1.0);
-      }`
-  });
-  composer.addPass(clean);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.35, 0.9);
   if (!plain) composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -428,7 +402,6 @@ export function createScene(canvas, onProgress = () => {}) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
-    clean.uniforms.texel.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio()));
     bloom.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
