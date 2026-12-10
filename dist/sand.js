@@ -218,8 +218,26 @@ function copyOf(text, left, top, style, middle = false) {
   return {img, g, x: left - pad, y: top - pad, w, h};
 }
 
+// ---------- work in slices ----------
+// The long jobs below are generators that pause (yield) every so often.
+// Run whole, or a few milliseconds a frame so the water never stutters.
+function whole(steps) {
+  let r;
+  while (!(r = steps.next()).done);
+  return r.value;
+}
+const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+async function sliced(steps, budget = 6) {
+  let r, since = performance.now();
+  while (!(r = steps.next()).done) {
+    if (performance.now() - since > budget) { await nextTurn(); since = performance.now(); }
+  }
+  return r.value;
+}
+
 // Cells of about 1.6 page pixels, each with when it moves and how solid it is.
-function cellsOf(copy, timing) {
+function cellsOf(copy, timing) { return whole(cellSteps(copy, timing)); }
+function* cellSteps(copy, timing) {
   const c = Math.max(1, Math.round(1.6 * dpr));
   const {img, g} = copy;
   const data = g.getImageData(0, 0, img.width, img.height).data;
@@ -232,7 +250,9 @@ function cellsOf(copy, timing) {
       const pageX = copy.x + (x + c / 2) / dpr, pageY = copy.y + (y + c / 2) / dpr;
       cells.push({x, y, c, a, pageX, pageY, t: timing(pageX, pageY)});
     }
+    yield;
   }
+  yield;
   cells.sort((p, q) => p.t - q.t);
   return cells;
 }
@@ -342,30 +362,40 @@ function erode(copy, timing, wind) {
 // Resolves once the page's own text has taken over.
 const PATH = 24;      // samples along each grain's flight
 const SPEED = 1.25;   // how much faster than the fade-out
-export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded = false, beats = null} = {}) {
+// The work of getting it ready is done a few milliseconds a frame (the water
+// keeps moving smoothly meanwhile); `onStart` is called as it starts to form.
+// Resolves once it has fully formed, or at once if it is gone before that.
+export function gather(elements, options = {}) {
+  return sliced(gatherSteps(elements, options));
+}
+function* gatherSteps(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded = false, beats = null, onStart = () => {}} = {}) {
   elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
   const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
   for (const e of elements) hide(e);
-  if (!elements.length) return Promise.resolve();
+  if (!elements.length) { onStart(); return Promise.resolve(); }
   const boxes = elements.map(e => textBox(e));
   // Gilded text stays drawn here in gold while it is shown (the page's own
   // text stays invisible underneath, for screen readers), until it goes.
   const latin = copyGroup(elements, boxes, false, gilded);
-  if (!latin) { show(); return Promise.resolve(); }
+  if (!latin) { show(); onStart(); return Promise.resolve(); }
   if (still.matches) {
-    if (!gilded) { show(); return Promise.resolve(); }
-    jobs.push({mode: 'in', hold: true, elements, copy: latin, latin, build: latin.img, bg: latin.g, cells: [], next: 0, age: 0,
-      gilded, cancel() {}, done() {}, shownOnce: true});
-    start();
+    if (gilded) {
+      jobs.push({mode: 'in', hold: true, elements, copy: latin, latin, build: latin.img, bg: latin.g, cells: [], next: 0, age: 0,
+        gilded, cancel() {}, done() {}, shownOnce: true});
+      start();
+    } else show();
+    onStart();
     return Promise.resolve();
   }
+  yield;
   // in the Navigator's script first, when asked and there are letters
   const glyph = glyphs ? copyGroup(elements, boxes, true, gilded) : null;
+  yield;
   const copy = glyph && glyph.letters.length ? glyph : latin;
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
   // the disintegration, as scatter would run it
-  const cells = cellsOf(copy, erosion(left, right, sweep, wind));
+  const cells = yield* cellSteps(copy, erosion(left, right, sweep, wind));
   const solid = cells.filter(c => c.a > 50).length;
   const share = Math.min(0.85, BUDGET / Math.max(1, solid));
   const flights = [];
@@ -383,12 +413,18 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
     g.path = path;
     flights.push([cell, g]);
     end = Math.max(end, cell.t + g.life);
+    if (!(flights.length & 127)) yield;
   }
   // ...and backwards: what happened at time t now happens at end - t
   for (const cell of cells) cell.t = (end - cell.t) / SPEED;
   // In time with a chant: each note of it lands one or more glyphs
-  if (beats && copy !== latin) onBeats(copy, cells, beats.notes);
+  if (beats && copy !== latin) yield* beatSteps(copy, cells, beats.notes);
+  yield;
   cells.sort((p, q) => p.t - q.t);
+  const morph = copy === latin ? null : yield* morphSteps(copy, latin, cells, wind, beats?.end);
+  yield;
+  // gone already (a new question came while it was being got ready)
+  if (!elements.every(e => e.isConnected)) return Promise.resolve();
   const build = document.createElement('canvas');
   build.width = copy.img.width;
   build.height = copy.img.height;
@@ -401,7 +437,7 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
   if (fresh) { fresh.width = flare.width = glow.width; fresh.height = flare.height = glow.height; }
   return new Promise(resolve => {
     const job = {mode: 'in', hold: gilded, gilded, elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
-      morph: copy === latin ? null : morphOf(copy, latin, cells, wind, beats?.end), m: 0, clock: beats?.clock,
+      morph, m: 0, clock: beats?.clock,
       src: faces ? copy.img.face : copy.img, latinSrc: faces ? latin.img.face : latin.img, glow, glowAt: -1, u: copy.img.u, fresh, flare, freshUntil: -1, flareAge: 0,
       share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
       done: () => { if (!gilded) show(); resolve(); }, cancel: resolve};
@@ -413,6 +449,7 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
     }
     jobs.push(job);
     start();
+    onStart();
   });
 }
 
@@ -478,24 +515,38 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
 // formed, swaps cell by cell (along a ragged front) from its glyph to the
 // English letter, shedding a little dust.
 function letterOf(glyph) {
-  // across, the letter a spot lies within; up and down, the nearest line
-  // (the glow reaches into the next line)
+  return glyph.which || (glyph.which = letterGrid(glyph));
+}
+// Which letter a page spot belongs to, found through a coarse grid of the
+// letters' boxes rather than by trying every letter.
+function letterGrid(glyph) {
+  const S = 24, grid = new Map();
+  glyph.letters.forEach((L, i) => {
+    for (let gx = Math.floor(L.x0 / S); gx <= Math.floor(L.x1 / S); gx++) {
+      for (let gy = Math.floor(L.y0 / S); gy <= Math.floor(L.y1 / S); gy++) {
+        const k = gx * 65536 + gy;
+        (grid.get(k) || grid.set(k, []).get(k)).push(i);
+      }
+    }
+  });
   return (px, py) => {
-    let best = -1, near = Infinity;
-    glyph.letters.forEach((L, i) => {
-      if (px < L.x0 || px >= L.x1 || py < L.y0 || py >= L.y1) return;
+    const near = grid.get(Math.floor(px / S) * 65536 + Math.floor(py / S));
+    if (!near) return -1;
+    let best = -1, d0 = Infinity;
+    for (const i of near) {
+      const L = glyph.letters[i];
+      if (px < L.x0 || px >= L.x1 || py < L.y0 || py >= L.y1) continue;
       const d = Math.abs(py - (L.y0 + L.y1) / 2);
-      if (d < near) { near = d; best = i; }
-    });
+      if (d < d0) { d0 = d; best = i; }
+    }
     return best;
   };
 }
-
 // Retime a glyph build to a chant's notes (seconds): glyphs, in the order
 // the dust would bring them, are shared out over the notes, so each note
 // lands at least one; each glyph forms quickly on the attack of its note.
 // With fewer glyphs than notes, the biggest glyphs form in parts.
-function onBeats(glyph, cells, notes) {
+function* beatSteps(glyph, cells, notes) {
   if (!notes?.length) return;
   const which = letterOf(glyph);
   const centre = glyph.letters.map(L => [(L.x0 + L.x1) / 2, (L.y0 + L.y1) / 2]);
@@ -507,7 +558,9 @@ function onBeats(glyph, cells, notes) {
       centre.forEach(([x, y], j) => { const d = (x - cell.pageX) ** 2 + (y - cell.pageY) ** 2; if (d < near) { near = d; i = j; } });
     }
     units[i].push(cell);
+    if (!(cells.length & 511)) yield;
   }
+  yield;
   units = units.filter(u => u.length);
   for (const u of units) u.sort((p, q) => p.t - q.t);
   while (units.length < notes.length) {
@@ -526,7 +579,7 @@ function onBeats(glyph, cells, notes) {
   });
 }
 
-function morphOf(glyph, latin, cells, wind, after) {
+function* morphSteps(glyph, latin, cells, wind, after) {
   const {img} = glyph;
   const ga = glyph.g.getImageData(0, 0, img.width, img.height).data;
   const la = latin.g.getImageData(0, 0, img.width, img.height).data;
@@ -538,6 +591,7 @@ function morphOf(glyph, latin, cells, wind, after) {
     const i = which(cell.pageX, cell.pageY);
     if (i >= 0) formed[i] = Math.max(formed[i], cell.t);
   }
+  yield;
   // after a chant, only once it has ended; otherwise soon after each glyph forms
   const at = formed.map(f => after != null ? Math.max(f, after) + 0.2 + Math.random() * 1.4 : f + 0.15 + Math.random() * 2.2);
   const events = [];
@@ -551,7 +605,9 @@ function morphOf(glyph, latin, cells, wind, after) {
       if (i < 0) continue;
       events.push({x, y, c, a: ga[p], pageX, pageY, t: at[i] + 0.35 * ragged(pageX * 3, pageY * 3, wind.seed + 41)});
     }
+    yield;
   }
+  yield;
   events.sort((p, q) => p.t - q.t);
   return events;
 }
