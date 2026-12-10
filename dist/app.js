@@ -1,6 +1,6 @@
 import {createScene} from './scene.js?v=17';
 import * as sand from './sand.js?v=18';
-import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=3';
+import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=4';
 
 const input = document.querySelector('#prompt');
 const reply = document.querySelector('#reply');
@@ -147,8 +147,11 @@ async function showAnswer(text, chant = null) {
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
   window.__navigator.chant = chant;
-  sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true, beats: chant});
-  chant?.start();
+  try {
+    sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true, beats: chant?.notes ? chant : null});
+  } finally {
+    chant?.start();
+  }
   await typed;
   if (mine !== shownAt) return;
   skip = null;
