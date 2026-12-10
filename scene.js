@@ -37,12 +37,8 @@ export function createScene(canvas, onProgress = () => {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
   camera.position.set(0, 0, 0);
 
-  // On iPad and iPhone the glow effect (bloom) goes wrong on the graphics
-  // chip: it produces invalid values and smears them into faint coloured
-  // blobs all over the water. There the bloom is left out; the eyes still
-  // glow from their own shading, and look nearly the same. (?plain forces it.)
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const plain = apple || new URLSearchParams(location.search).has('plain');
+  // ?plain leaves out the bloom, for testing.
+  const plain = new URLSearchParams(location.search).has('plain');
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // On iPad some pixels come out of the render as invalid values (not a
@@ -102,12 +98,28 @@ export function createScene(canvas, onProgress = () => {}) {
   scene.add(rim);
 
   // ---------- silt ----------
+  // A soft round dot for the specks and the silt clouds: white, with alpha
+  // falling from 1 at the centre to 0.35 halfway and 0 at the edge. It is
+  // built from numbers, not painted on a canvas: Safari dithers canvas
+  // gradients, and in the nearly transparent edge that noise turned into
+  // strong random colours, seen on iPad as faint coloured patches.
   const soft = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(c);
+    const size = 128, data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const d = Math.hypot(x + 0.5 - 64, y + 0.5 - 64) / 64;
+        const a = d < 0.5 ? 1 - 1.3 * d : d < 1 ? 0.35 * (1 - d) / 0.5 : 0;
+        const i = (y * size + x) * 4;
+        data[i] = data[i + 1] = data[i + 2] = 255;
+        data[i + 3] = Math.round(a * 255);
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size);
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.needsUpdate = true;
+    return texture;
   })();
   // same density of specks as the swim test: 5000 in a 16 x 8 x 16 block
   const N = 5000, pp = new Float32Array(N * 3);
