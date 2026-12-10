@@ -39,7 +39,7 @@ function doneLoading(error) {
   loading = false;
   sand.scatter([progress.lastChild], {sweep: 0.3});
   document.documentElement.classList.remove('loading');
-  if (error) showAnswer(error, 6000);
+  if (error) showAnswer(error);
   positionCursor();
   focusPrompt();
 }
@@ -125,16 +125,13 @@ function splitWords(text) {
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Long enough to read it twice, not so long that the creature seems stuck.
-function readingTime(text) {
-  return Math.min(16000, Math.max(5000, 2600 + text.length * 70));
-}
-
+// An answer stays until a new question starts being typed.
 let skip = null;
 let shownAt = 0;
-async function showAnswer(text, hold = readingTime(text)) {
+async function showAnswer(text) {
   const mine = ++shownAt;
   skip?.();
+  const typed = new Promise(resolve => { skip = resolve; });
   await sand.ready;
   // whatever is still on screen crumbles away first
   sand.scatter(reply.children, {sweep: 0.4});
@@ -147,16 +144,14 @@ async function showAnswer(text, hold = readingTime(text)) {
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
-  await sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true});
+  sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true});
+  await typed;
   if (mine !== shownAt) return;
-  // A click or a key press lets it go sooner.
-  await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
   skip = null;
-  if (mine !== shownAt) return;
   sand.scatter(reply.children, {sweep: 1.2});
 }
-document.addEventListener('pointerdown', () => skip?.());
-document.addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'Enter') skip?.(); });
+// typing a new question lets the answer go (even while it is still forming)
+input.addEventListener('input', () => { if (input.value.trim()) skip?.(); });
 
 // ---------- where answers come from ----------
 // Navigator's own reply server (server/) answers in the creature's voice.
