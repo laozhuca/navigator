@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=13';
-import * as sand from './sand.js?v=9';
+import * as sand from './sand.js?v=10';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -147,7 +147,7 @@ async function showAnswer(text, hold = readingTime(text)) {
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
-  await sand.gather(spans, {sweep: 1.1});
+  await sand.gather(spans, {sweep: 1.1, glyphs: true});
   if (mine !== shownAt) return;
   // A click or a key press lets it go sooner.
   await Promise.race([wait(hold), new Promise(resolve => { skip = resolve; })]);
