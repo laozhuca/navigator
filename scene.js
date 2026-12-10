@@ -273,8 +273,12 @@ export function createScene(canvas, onProgress = () => {}) {
         gltf.scene.add(l); eyeLights.push(l);
       }
       gltf.scene.rotation.y = MODEL_YAW;
-      gltf.scene.scale.set(1.5, 2.25, 1.5);   // 1.5x larger, still 1.5x taller than wide
+      gltf.scene.scale.set(2.25, 3.375, 2.25);   // 2.25x the model's size, still 1.5x taller than wide
       body.add(gltf.scene);
+      // how far it reaches from its centre, for telling when it is out of sight
+      body.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3());
+      radius = Math.max(size.x, size.y, size.z) / 2;
       // compile the shaders now rather than on the first frame it is seen
       renderer.compile(scene, camera);
       resolve();
@@ -297,6 +301,7 @@ export function createScene(canvas, onProgress = () => {}) {
   const goal = new THREE.Vector3();
   const look = new THREE.Quaternion(), m4 = new THREE.Matrix4(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
   let speed = 0;
+  let radius = 1.5;   // its reach from its centre, measured once it has loaded
   function wanderPoint() {
     return goal.set((Math.random() - .5) * 10, (Math.random() - .5) * 2.4, -10 - Math.random() * 5);
   }
@@ -331,19 +336,24 @@ export function createScene(canvas, onProgress = () => {}) {
     rollDir = 0;
     // a random direction across the screen, and a little deeper
     const a = Math.random() * Math.PI * 2;
-    goal.set(CLOSE.x + Math.cos(a) * 10, CLOSE.y + Math.sin(a) * 7, CLOSE.z - 1.5 - Math.random() * 1.5);
+    goal.set(CLOSE.x + Math.cos(a) * 15, CLOSE.y + Math.sin(a) * 10.5, CLOSE.z - 1.5 - Math.random() * 1.5);   // far enough for its size to clear the view
     return new Promise(resolve => { gone = resolve; });
   }
-  const ndc = new THREE.Vector3();
+  // Whether any of it (a sphere round it, `grow` times its reach, for the
+  // swimming limbs) is inside the view, whatever its size.
+  const sphere = new THREE.Sphere(), frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+  function inView(grow) {
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(viewProjection);
+    return frustum.intersectsSphere(sphere.set(pos, radius * grow));
+  }
   function offScreen() {
-    ndc.copy(pos).project(camera);
-    return Math.abs(ndc.x) > 1.6 || Math.abs(ndc.y) > 1.6 || pos.distanceTo(camera.position) > 9;
+    return !inView(1.2) || pos.distanceTo(camera.position) - radius > 9;
   }
   // Out of sight: deep in the murk (the fog hides it entirely past ~6),
-  // outside the view, or behind the camera. Only then may it hurry.
+  // wholly outside the view, or behind the camera. Only then may it hurry.
   function unseen() {
-    ndc.copy(pos).project(camera);
-    return pos.distanceTo(camera.position) > 6.5 || Math.abs(ndc.x) > 1.25 || Math.abs(ndc.y) > 1.25 || ndc.z > 1;
+    return pos.distanceTo(camera.position) - radius > 6 || !inView(1.1);
   }
 
   let t = 0, last = performance.now();
@@ -475,7 +485,7 @@ export function createScene(canvas, onProgress = () => {}) {
   resize();
   requestAnimationFrame(frame);
 
-  return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); },
+  return {ready, summon, release, get state() { return state; }, get distance() { return pos.distanceTo(camera.position); }, get radius() { return radius; },
     // for tests: its roll, and how squarely its belly faces the camera (1 = straight at it)
     get roll() { return roll; },
     get rollVel() { return rollVel; },
