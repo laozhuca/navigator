@@ -14,6 +14,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.46;      // fog density: thicker than the swim test, as asked
@@ -41,6 +42,24 @@ export function createScene(canvas, onProgress = () => {}) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.35, 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // The murk is a smooth, dark gradient: stored at 8 bits a channel, red,
+  // green and blue step at different places and leave faint coloured
+  // patches (very visible on iPad screens). A touch of noise, about one
+  // step either way in each channel, blends the steps away unseen.
+  composer.addPass(new ShaderPass({
+    uniforms: {tDiffuse: {value: null}},
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        vec2 q = gl_FragCoord.xy;
+        vec3 n = vec3(hash(q) + hash(q + 7.31), hash(q + 3.17) + hash(q + 11.7), hash(q + 5.53) + hash(q + 13.9)) - 1.0;
+        gl_FragColor = vec4(c.rgb + n / 255.0, c.a);
+      }`
+  }));
 
   scene.add(new THREE.HemisphereLight(0x9a7f58, 0x1c1309, 0.8));
   const sun = new THREE.DirectionalLight(0xd8b07a, 1.0);
