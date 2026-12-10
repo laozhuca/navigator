@@ -259,12 +259,6 @@ function draw(f) {
       ctx.fillStyle = `rgba(${v + warm}, ${v + warm * 0.6}, ${v - warm * 0.2}, ${0.18 + r() * 0.25})`;
       ctx.beginPath(); ctx.ellipse(cx + (r() - 0.5) * rad * 2.2, cy + (r() - 0.5) * rad * 2.2, 0.5 + Math.pow(r(), 3) * rad * 0.16, 0.4 + Math.pow(r(), 3) * rad * 0.11, r() * 3, 0, Math.PI * 2); ctx.fill();
     }
-    if (rad > s * 0.022 && r() < 0.5) {                        // a rusted bar laid bare
-      const y = cy + (r() - 0.5) * rad * 0.6, bw = clamp(rad * 0.16, 2, 6);
-      const bar = ctx.createLinearGradient(0, y - bw, 0, y + bw);
-      bar.addColorStop(0, '#7a5034'); bar.addColorStop(0.5, '#553624'); bar.addColorStop(1, '#2e2016');
-      ctx.fillStyle = bar; ctx.fillRect(cx - rad * 2, y - bw / 2, rad * 4, bw);
-    }
     // the broken lip throws a shadow in from the top left (light comes from there)
     ctx.translate(rad * 0.1, rad * 0.12); ctx.lineWidth = clamp(rad * 0.22, 1.5, 6); ctx.strokeStyle = 'rgba(18, 16, 13, .32)'; poly(pts); ctx.stroke();
     ctx.restore();
