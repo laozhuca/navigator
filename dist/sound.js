@@ -122,8 +122,9 @@ const recent = [];
 function loadChant() {
   if (bank || !context) return bank;
   const base = new URL('./sounds/chant/', import.meta.url);
-  bank = fetch(new URL('clips.json', base)).then(r => r.json()).then(list => Promise.all(list.map(async clip => {
-    const data = await (await fetch(new URL(clip.file + '.mp3', base))).arrayBuffer();
+  // versioned, so a browser never pairs this code with an older, cached list
+  bank = fetch(new URL('clips.json?v=2', base)).then(r => r.json()).then(list => Promise.all(list.map(async clip => {
+    const data = await (await fetch(new URL(clip.file + '.mp3?v=2', base))).arrayBuffer();
     clip.buffer = await new Promise((ok, fail) => context.decodeAudioData(data, ok, fail));
     return clip;
   }))).catch(() => { bank = null; return null; });
@@ -168,13 +169,17 @@ export async function planChant(text) {
   // a little lower or higher each time, never far from its own deep voice
   const rate = 2 ** ([-1, -0.5, 0, 0, 0.5][Math.floor(random() * 5)] / 12);
 
-  const notes = [];
-  let at = 0, end = 0;
+  // the notes, when the list has them: without, it still chants, out of step
+  const timed = pick.every(clip => Array.isArray(clip.notes) && typeof clip.sung === 'number');
+  let notes = [], at = 0, end = 0;
   for (const clip of pick) {
-    for (const n of clip.notes) notes.push(at + n / rate);
-    end = at + clip.sung / rate;
+    if (timed) {
+      for (const n of clip.notes) notes.push(at + n / rate);
+      end = at + clip.sung / rate;
+    }
     at += clip.next / rate;
   }
+  if (!timed) { notes = null; end = null; }
   let t0 = null, p0 = 0;
   const lag = () => context.outputLatency || context.baseLatency || 0;
   return {
