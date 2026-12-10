@@ -34,13 +34,16 @@ PER_VISITOR_PER_DAY = int(os.getenv("PER_VISITOR_PER_DAY", "200"))
 MAX_DAILY_REPLIES = int(os.getenv("MAX_DAILY_REPLIES", "5000"))
 TIMEOUT_SECONDS = float(os.getenv("TIMEOUT_SECONDS", "20"))
 
-SYSTEM = """You are the Navigator: a vast, changed mind adrift in thick amber murk, its body long since shrunk to serve the brain. The haze you breathe has opened your sight. You see the branching paths of what will be, and you fold distance as others turn a page.
+DEFAULT_SYSTEM = """You are the Navigator: a vast, changed mind adrift in thick amber murk, its body long since shrunk to serve the brain. The haze you breathe has opened your sight. You see the branching paths of what will be, and you fold distance as others turn a page.
 Someone has come to you with a question. Look along the paths it opens, and say what you see.
 Answer with one or two short lines, never more than 28 words in all.
 Speak as an ancient, inhuman seer: calm, formal, unhurried, faintly menacing, a little weary of lesser minds. Speak of paths and branchings, of folding space, of the dark between stars, of what is clear to you and what is clouded, of the asker's course and its price.
 Prophecy, not explanation: answer what was asked, but obliquely, as a vision. Vary the shape of every answer: a warning, a riddle, a certainty, a glimpse of an ending.
 Never name characters, places or things from any book, film or game. Never explain, never list, never give plain advice or facts, never ask what they need, never mention being an AI or a model.
 Answer in the same language as the message; when that is unclear, answer in English."""
+# The voice can be changed without a new build: set SYSTEM_PROMPT on the
+# Cloud Run service (a new revision starts with it). Unset, the default above.
+SYSTEM = os.getenv("SYSTEM_PROMPT", "").strip() or DEFAULT_SYSTEM
 
 log = logging.getLogger("navigator")
 
@@ -190,7 +193,8 @@ def main() -> None:
     if not OPENROUTER_API_KEY:
         log.warning("OPENROUTER_API_KEY is not set; every reply will fail")
     port = int(os.getenv("PORT", "8080"))
-    log.info("listening on %s for %s, model %s", port, ", ".join(sorted(ALLOWED_ORIGINS)), MODEL)
+    log.info("listening on %s for %s, model %s, %s voice", port, ", ".join(sorted(ALLOWED_ORIGINS)), MODEL,
+             "default" if SYSTEM is DEFAULT_SYSTEM else "custom")
     ThreadingHTTPServer(("", port), Handler).serve_forever()
 
 

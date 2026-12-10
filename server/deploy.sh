@@ -29,13 +29,14 @@ gcloud secrets add-iam-policy-binding "${SECRET}" --project="${PROJECT}" --quiet
   --member="serviceAccount:${number}-compute@developer.gserviceaccount.com" \
   --role=roles/secretmanager.secretAccessor >/dev/null
 
-# One instance, so the in-memory limits count every request. It scales to zero
+# Settings are updated, not replaced, so a voice set with SYSTEM_PROMPT survives
+# a redeploy. One instance, so the in-memory limits count every request. It scales to zero
 # when idle; the page wakes it on open, and the CPU boost speeds up starting.
 gcloud run deploy "${SERVICE}" --project="${PROJECT}" --region="${REGION}" --quiet \
   --source="${HERE}" --allow-unauthenticated \
   --max-instances=1 --concurrency=40 --cpu=1 --memory=256Mi --timeout=30 --cpu-boost \
   --set-secrets="OPENROUTER_API_KEY=${SECRET}:latest" \
-  --set-env-vars="^@^ALLOWED_ORIGINS=${ORIGINS}"
+  --update-env-vars="^@^ALLOWED_ORIGINS=${ORIGINS}"
 
 url="$(gcloud run services describe "${SERVICE}" --project="${PROJECT}" --region="${REGION}" --format='value(status.url)')"
 echo "Reply server: ${url}/reply"
