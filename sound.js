@@ -141,11 +141,15 @@ function seeded(text) {
   };
 }
 
-export async function chantFor(text) {
+// Works out the chant for an answer without starting it. Returns its notes
+// and the moment its singing ends (seconds from its start), start(), and a
+// clock (seconds since start, as heard) for drawing in time with it; or null
+// when there is no sound to be had.
+export async function planChant(text) {
   stopChant();
-  if (!context) return;
+  if (!context) return null;
   const clips = await loadChant();
-  if (!clips) return;
+  if (!clips) return null;
   const random = seeded(text + '#' + recent.join());
   const lines = clips.filter(c => c.kind === 'line');
   const ends = clips.filter(c => c.kind === 'end');
@@ -164,23 +168,41 @@ export async function chantFor(text) {
   // a little lower or higher each time, never far from its own deep voice
   const rate = 2 ** ([-1, -0.5, 0, 0, 0.5][Math.floor(random() * 5)] / 12);
 
-  const gain = context.createGain();
-  const now = context.currentTime + 0.05;
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.8, now + 0.4);
-  gain.connect(master);
-  const sources = [];
-  let at = now;
+  const notes = [];
+  let at = 0, end = 0;
   for (const clip of pick) {
-    const source = context.createBufferSource();
-    source.buffer = clip.buffer;
-    source.playbackRate.value = rate;
-    source.connect(gain);
-    source.start(at);
-    sources.push(source);
+    for (const n of clip.notes) notes.push(at + n / rate);
+    end = at + clip.sung / rate;
     at += clip.next / rate;
   }
-  chant = {gain, sources};
+  let t0 = null, p0 = 0;
+  const lag = () => context.outputLatency || context.baseLatency || 0;
+  return {
+    notes, end,
+    clock: () => t0 === null ? -1
+      : context.state === 'running' ? context.currentTime - t0 - lag() : performance.now() / 1000 - p0,
+    start() {
+      stopChant();
+      const gain = context.createGain();
+      const now = context.currentTime + 0.05;
+      t0 = now; p0 = performance.now() / 1000 + 0.05;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.8, now + 0.3);
+      gain.connect(master);
+      const sources = [];
+      let when = now;
+      for (const clip of pick) {
+        const source = context.createBufferSource();
+        source.buffer = clip.buffer;
+        source.playbackRate.value = rate;
+        source.connect(gain);
+        source.start(when);
+        sources.push(source);
+        when += clip.next / rate;
+      }
+      chant = {gain, sources};
+    }
+  };
 }
 
 // The chant fades away (when a new question is begun).

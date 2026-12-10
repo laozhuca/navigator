@@ -294,7 +294,7 @@ function erode(copy, timing, wind) {
 // Resolves once the page's own text has taken over.
 const PATH = 24;      // samples along each grain's flight
 const SPEED = 1.25;   // how much faster than the fade-out
-export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded = false} = {}) {
+export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded = false, beats = null} = {}) {
   elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
   const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
   for (const e of elements) hide(e);
@@ -338,13 +338,15 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
   }
   // ...and backwards: what happened at time t now happens at end - t
   for (const cell of cells) cell.t = (end - cell.t) / SPEED;
+  // In time with a chant: each note of it lands one or more glyphs
+  if (beats && copy !== latin) onBeats(copy, cells, beats.notes);
   cells.sort((p, q) => p.t - q.t);
   const build = document.createElement('canvas');
   build.width = copy.img.width;
   build.height = copy.img.height;
   return new Promise(resolve => {
     const job = {mode: 'in', hold: gilded, gilded, elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
-      morph: copy === latin ? null : morphOf(copy, latin, cells, wind), m: 0,
+      morph: copy === latin ? null : morphOf(copy, latin, cells, wind, beats?.end), m: 0, clock: beats?.clock,
       share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
       done: () => { if (!gilded) show(); resolve(); }, cancel: resolve};
     for (const [cell, g] of flights) {
@@ -419,16 +421,10 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
 // Glyphs turning into letters: each letter, a random while after it has
 // formed, swaps cell by cell (along a ragged front) from its glyph to the
 // English letter, shedding a little dust.
-function morphOf(glyph, latin, cells, wind) {
-  const {img} = glyph;
-  const ga = glyph.g.getImageData(0, 0, img.width, img.height).data;
-  const la = latin.g.getImageData(0, 0, img.width, img.height).data;
-  const c = Math.max(1, Math.round(1.6 * dpr));
-  // when each letter has fully formed
-  const formed = glyph.letters.map(() => 0);
-  // the letter a spot belongs to: across, the letter it lies within; up and
-  // down, the nearest line (the glow reaches into the next line)
-  const which = (px, py) => {
+function letterOf(glyph) {
+  // across, the letter a spot lies within; up and down, the nearest line
+  // (the glow reaches into the next line)
+  return (px, py) => {
     let best = -1, near = Infinity;
     glyph.letters.forEach((L, i) => {
       if (px < L.x0 || px >= L.x1 || py < L.y0 || py >= L.y1) return;
@@ -437,11 +433,57 @@ function morphOf(glyph, latin, cells, wind) {
     });
     return best;
   };
+}
+
+// Retime a glyph build to a chant's notes (seconds): glyphs, in the order
+// the dust would bring them, are shared out over the notes, so each note
+// lands at least one; each glyph forms quickly on the attack of its note.
+// With fewer glyphs than notes, the biggest glyphs form in parts.
+function onBeats(glyph, cells, notes) {
+  if (!notes?.length) return;
+  const which = letterOf(glyph);
+  const centre = glyph.letters.map(L => [(L.x0 + L.x1) / 2, (L.y0 + L.y1) / 2]);
+  let units = glyph.letters.map(() => []);
+  for (const cell of cells) {
+    let i = which(cell.pageX, cell.pageY);
+    if (i < 0) {   // glow around a letter: goes with the nearest one
+      let near = Infinity;
+      centre.forEach(([x, y], j) => { const d = (x - cell.pageX) ** 2 + (y - cell.pageY) ** 2; if (d < near) { near = d; i = j; } });
+    }
+    units[i].push(cell);
+  }
+  units = units.filter(u => u.length);
+  for (const u of units) u.sort((p, q) => p.t - q.t);
+  while (units.length < notes.length) {
+    let big = 0;
+    units.forEach((u, i) => { if (u.length > units[big].length) big = i; });
+    if (units[big].length < 16) break;
+    const u = units[big];
+    units.splice(big, 1, u.slice(0, u.length >> 1), u.slice(u.length >> 1));
+  }
+  const when = u => u[u.length >> 1].t;   // the dust's own order, word patches and all
+  units.sort((p, q) => when(p) - when(q));
+  const step = units.length >= notes.length ? notes.length / units.length : 1;
+  units.forEach((u, k) => {
+    const note = notes[Math.min(notes.length - 1, Math.floor(k * step))];
+    u.forEach((cell, r) => { cell.t = note + 0.2 * r / u.length + Math.random() * 0.03; });
+  });
+}
+
+function morphOf(glyph, latin, cells, wind, after) {
+  const {img} = glyph;
+  const ga = glyph.g.getImageData(0, 0, img.width, img.height).data;
+  const la = latin.g.getImageData(0, 0, img.width, img.height).data;
+  const c = Math.max(1, Math.round(1.6 * dpr));
+  // when each letter has fully formed
+  const formed = glyph.letters.map(() => 0);
+  const which = letterOf(glyph);
   for (const cell of cells) {
     const i = which(cell.pageX, cell.pageY);
     if (i >= 0) formed[i] = Math.max(formed[i], cell.t);
   }
-  const at = formed.map(f => f + 0.15 + Math.random() * 2.2);
+  // after a chant, only once it has ended; otherwise soon after each glyph forms
+  const at = formed.map(f => after != null ? Math.max(f, after) + 0.2 + Math.random() * 1.4 : f + 0.15 + Math.random() * 2.2);
   const events = [];
   for (let y = 0; y < img.height; y += c) {
     for (let x = 0; x < img.width; x += c) {
@@ -481,7 +523,7 @@ function frame(now) {
   // copies: erode or build, then draw
   let kept = 0;
   for (const job of jobs) {
-    job.age += dt;
+    job.age = job.clock ? job.clock() : job.age + dt;   // a chant's clock, when in time with one
     const {copy, cells} = job;
     if (job.mode === 'out') {
       while (job.next < cells.length && cells[job.next].t <= job.age) {
@@ -530,7 +572,7 @@ function frame(now) {
       const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
       draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), fade * g.alpha);
     } else {
-      g.clock += dt;
+      g.clock = g.job.clock ? g.job.clock() : g.clock + dt;
       if (g.clock >= g.until || g.job.cancelled) continue;
       if (g.clock < g.from) { grains[alive++] = g; continue; }
       // how far into its flight it would be, in the fade-out

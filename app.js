@@ -1,6 +1,6 @@
 import {createScene} from './scene.js?v=17';
-import * as sand from './sand.js?v=17';
-import {startAmbience, approachSound, leaveSound, unlockSound, chantFor, stopChant, muted, setMuted} from './sound.js?v=2';
+import * as sand from './sand.js?v=18';
+import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=3';
 
 const input = document.querySelector('#prompt');
 const reply = document.querySelector('#reply');
@@ -128,7 +128,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // An answer stays until a new question starts being typed.
 let skip = null;
 let shownAt = 0;
-async function showAnswer(text) {
+// With a chant, the glyphs form in time with its notes, and turn into
+// English only once it has been sung.
+async function showAnswer(text, chant = null) {
   const mine = ++shownAt;
   skip?.();
   const typed = new Promise(resolve => { skip = resolve; });
@@ -144,7 +146,9 @@ async function showAnswer(text) {
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
-  sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true});
+  window.__navigator.chant = chant;
+  sand.gather(spans, {sweep: 1.1, glyphs: true, gilded: true, beats: chant});
+  chant?.start();
   await typed;
   if (mine !== shownAt) return;
   skip = null;
@@ -267,9 +271,9 @@ form.addEventListener('submit', async event => {
   water.release();
   leaveSound();
   const words = await answer;
+  const chant = await planChant(words).catch(() => null);   // it chants as its answer forms
   setBusy(false);
-  showAnswer(words);
-  chantFor(words);   // it chants as its answer forms
+  showAnswer(words, chant);
   if (document.hasFocus() && isPageBackground(document.activeElement)) focusPrompt();
 });
 
