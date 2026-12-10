@@ -1,5 +1,5 @@
 import {createScene} from './scene.js?v=8';
-import * as sand from './sand.js?v=1';
+import * as sand from './sand.js?v=2';
 import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
 
 const input = document.querySelector('#prompt');
@@ -83,7 +83,7 @@ document.addEventListener('keydown', event => {
   if (event.key.length === 1 || event.key === 'Dead' || event.key === 'Process') focusPrompt();
 });
 
-// Typed letters gather out of a puff of sand; deleted ones crumble away.
+// Deleted letters crumble away into sand.
 function letterBox(start, end) {
   const box = input.getBoundingClientRect();
   measure.textContent = input.value.slice(0, start);
@@ -102,14 +102,8 @@ input.addEventListener('beforeinput', event => {
   const {text, left, middle} = letterBox(start, end);
   sand.scatterAt(text, left, middle, getComputedStyle(input));
 });
-input.addEventListener('input', event => {
-  if (!event.inputType?.startsWith('insert') || !event.data || event.data.length > 60) return;
-  const end = input.selectionStart;
-  const {text, left, middle} = letterBox(end - event.data.length, end);
-  sand.gatherAt(text, left, middle, getComputedStyle(input));
-});
 
-// The sent question crumbles into sand where it was typed, and sinks.
+// The sent question crumbles into sand where it was typed, and floats off.
 function sink(text) {
   const box = input.getBoundingClientRect();
   const style = getComputedStyle(input);
@@ -121,7 +115,7 @@ function sink(text) {
   sinking.style.left = box.left - input.scrollLeft + 'px';
   sinking.style.top = box.top + (box.height - sinking.offsetHeight) / 2 + 'px';
   sinking.style.fontSize = style.fontSize;
-  sand.scatter(sinking.children, {sweep: 0.7, sink: 1.8});
+  sand.scatter(sinking.children, {sweep: 0.7, rise: 1.3});
 }
 
 // ---------- the answer ----------
