@@ -176,17 +176,17 @@ export function createScene(canvas, onProgress = () => {}) {
             return wrinkle * 0.55 + (1.0 - smoothstep(0.22, 0.5, pores)) * -0.36 * fade + veins(p) * 0.35;
           }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
-          {   // its blood runs green: the painted red vessels (the most strongly red parts of the skin) turn green
+          {   // vessels seen under the skin: the painted red ones (the most strongly red parts) turn blue-green
             vec3 sc = sqrt(diffuseColor.rgb);
             float redness = (sc.r - max(sc.g, sc.b)) / max(sc.r, 1e-3);
             float vessel = smoothstep(0.36, 0.62, redness);
             float vl = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vl * vec3(0.3, 0.95, 0.28), vessel * 0.95);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vl * vec3(0.5, 0.85, 1.15), vessel * 0.85);   // seen through skin: muted, blue-green
           }
           float skinVein = veins(vSkin);
           float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
           diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.72, 0.48), skinVein * 0.5);   // dark green veins under the skin`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {
             float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
