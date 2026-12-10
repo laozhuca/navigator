@@ -29,7 +29,15 @@ function resize() {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => {
+  resize();
+  // gold text held here follows the page's text to where it now sits
+  for (const job of jobs) {
+    if (!job.hold || !job.shownOnce || job.cancelled) continue;
+    const copy = copyGroup(job.elements, job.elements.map(e => textBox(e)), false, true);
+    if (copy) { job.copy = copy; job.build = copy.img; job.bg = copy.g; }
+  }
+});
 resize();
 
 // ---------- colours: gold, darkening to ash ----------
@@ -55,6 +63,106 @@ function noise(x, y, seed) {
 }
 function ragged(x, y, seed) {
   return 0.6 * noise(x / 34, y / 34, seed) + 0.3 * noise(x / 12, y / 12, seed + 7) + 0.1 * noise(x / 5, y / 5, seed + 13);
+}
+
+
+// ---------- worn gold ----------
+// Turns white text shapes (a canvas in device pixels) into old, worn gold:
+// chips knocked out of the edges, a dark extruded depth below and to the
+// right, a polished face banded with light like cast metal, a bevel lit
+// from the top left, and fine pitting.
+function tinted(mask, paint) {
+  const c = document.createElement('canvas');
+  c.width = mask.width; c.height = mask.height;
+  const g = c.getContext('2d');
+  g.drawImage(mask, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = paint;
+  g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function rim(mask, dx, dy, paint) {
+  // the parts of the shape that its own shifted copy does not cover
+  const c = tinted(mask, paint);
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'destination-out';
+  g.drawImage(mask, dx, dy);
+  return c;
+}
+function gild(mask, size, lineTop, lineHeight) {
+  const W = mask.width, H = mask.height, u = size * dpr;   // u: one em in device pixels
+  const mg = mask.getContext('2d', {willReadFrequently: true});
+  // chips: irregular bites out of the edges
+  const data = mg.getImageData(0, 0, W, H).data;
+  const edge = [];
+  for (let y = 1; y < H - 1; y += 2) {
+    for (let x = 1; x < W - 1; x += 2) {
+      const i = (y * W + x) * 4 + 3;
+      if (data[i] > 128 && (data[i - 4] < 128 || data[i + 4] < 128 || data[i - W * 4] < 128 || data[i + W * 4] < 128)) edge.push(x, y);
+    }
+  }
+  mg.globalCompositeOperation = 'destination-out';
+  const chips = Math.min(900, (edge.length / 2) * 0.035);
+  for (let n = 0; n < chips; n++) {
+    const k = ((Math.random() * edge.length / 2) | 0) * 2;
+    const cx = edge[k], cy = edge[k + 1], r = u * (0.012 + Math.random() * 0.035);
+    const sides = 3 + ((Math.random() * 3) | 0), turn = Math.random() * 6.28;
+    mg.beginPath();
+    for (let j = 0; j < sides; j++) {
+      const a = turn + (j / sides) * 6.28, rr = r * (0.5 + Math.random() * 0.7);
+      j ? mg.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : mg.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    mg.fill();
+  }
+  // fine pitting across the face
+  const pits = (W * H) / (u * u) * 9;
+  for (let n = 0; n < pits; n++) {
+    const r = u * (0.004 + Math.random() * 0.01);
+    mg.beginPath();
+    mg.arc(Math.random() * W, Math.random() * H, r, 0, 6.28);
+    mg.fill();
+  }
+  mg.globalCompositeOperation = 'source-over';
+
+  // the face: bands of light across each line, like polished cast gold
+  const band = document.createElement('canvas');
+  band.width = 1; band.height = Math.max(2, Math.round(lineHeight * dpr));
+  const bg = band.getContext('2d');
+  const grad = bg.createLinearGradient(0, 0, 0, band.height);
+  [[0, '#5a3810'], [0.22, '#a8741f'], [0.36, '#f2cf7a'], [0.44, '#fff0c0'], [0.52, '#d9a441'],
+    [0.64, '#7d4e14'], [0.74, '#c08a2c'], [0.86, '#e8bd62'], [1, '#5a3810']].forEach(([o, c]) => grad.addColorStop(o, c));
+  bg.fillStyle = grad;
+  bg.fillRect(0, 0, 1, band.height);
+  const pattern = mg.createPattern(band, 'repeat');
+  pattern.setTransform?.(new DOMMatrix([1, 0, 0, 1, 0, Math.round(lineTop * dpr)]));
+  const face = tinted(mask, pattern);
+  const fg = face.getContext('2d');
+  fg.globalCompositeOperation = 'source-atop';
+  const d = Math.max(1, u * 0.035);
+  fg.globalAlpha = 0.85; fg.drawImage(rim(mask, d, d, '#fff4cc'), 0, 0);        // lit edge, top left
+  fg.globalAlpha = 0.8; fg.drawImage(rim(mask, -d, -d, '#2e1a05'), 0, 0);       // shaded edge, bottom right
+  fg.globalAlpha = 0.5; fg.drawImage(rim(mask, d * 0.5, d * 0.5, '#fffbe8'), 0, 0);
+
+  // put together: soft shadow, then the extruded depth, then the face
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const og = out.getContext('2d');
+  const depth = tinted(mask, '#3d2508');
+  og.shadowColor = 'rgba(0, 0, 0, .6)';
+  og.shadowBlur = u * 0.12;
+  og.shadowOffsetX = u * 0.03; og.shadowOffsetY = u * 0.05;
+  const steps = Math.max(2, Math.round(u * 0.06));
+  for (let i = steps; i >= 1; i--) {
+    og.drawImage(depth, i * 0.6, i);
+    if (i === steps) { og.shadowColor = 'transparent'; }
+  }
+  og.drawImage(face, 0, 0);
+  // a faint warm glow around it all
+  og.globalCompositeOperation = 'destination-over';
+  og.shadowColor = 'rgba(240, 180, 80, .35)';
+  og.shadowBlur = u * 0.35;
+  og.drawImage(depth, 0, 0);
+  return out;
 }
 
 // ---------- an exact copy of the text, cut into cells ----------
@@ -157,11 +265,24 @@ export function scatter(elements, {sweep = 0.9, rise = 1} = {}) {
   if (!elements.length) return;
   const boxes = elements.map(e => textBox(e));
   if (still.matches) { for (const e of elements) hide(e); return; }
-  for (const job of jobs) if (job.elements && job.elements.some(e => elements.includes(e))) { job.cancelled = true; job.cancel(); }
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
   const timing = erosion(left, right, sweep, wind);
+  // text being built or held here erodes from exactly what is drawn
+  const taken = new Set();
+  for (const job of jobs) {
+    if (job.mode !== 'in' || job.cancelled || !job.elements || !job.elements.some(e => elements.includes(e))) continue;
+    job.cancelled = true;
+    job.cancel();
+    if (job.gilded) {
+      const copy = {img: job.build, g: job.bg, x: job.copy.x, y: job.copy.y, w: job.copy.w, h: job.copy.h};
+      erode(copy, timing, wind);
+      for (const e of job.elements) taken.add(e);
+    }
+  }
   elements.forEach((element, i) => {
+    if (taken.has(element)) { hide(element); return; }
+    if (element.style.opacity === '0') return;   // not showing
     const b = boxes[i];
     if (!b.width) return;
     const copy = copyOf(element.textContent, b.left, b.top, getComputedStyle(element));
@@ -205,16 +326,25 @@ function erode(copy, timing, wind) {
 // Resolves once the page's own text has taken over.
 const PATH = 24;      // samples along each grain's flight
 const SPEED = 1.25;   // how much faster than the fade-out
-export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false} = {}) {
+export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded = false} = {}) {
   elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
   const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
   for (const e of elements) hide(e);
   if (!elements.length) return Promise.resolve();
   const boxes = elements.map(e => textBox(e));
-  const latin = still.matches ? null : copyGroup(elements, boxes);
+  // Gilded text stays drawn here in gold while it is shown (the page's own
+  // text stays invisible underneath, for screen readers), until it goes.
+  const latin = copyGroup(elements, boxes, false, gilded);
   if (!latin) { show(); return Promise.resolve(); }
+  if (still.matches) {
+    if (!gilded) { show(); return Promise.resolve(); }
+    jobs.push({mode: 'in', hold: true, elements, copy: latin, latin, build: latin.img, bg: latin.g, cells: [], next: 0, age: 0,
+      gilded, cancel() {}, done() {}, shownOnce: true});
+    start();
+    return Promise.resolve();
+  }
   // in the Navigator's script first, when asked and there are letters
-  const glyph = glyphs ? copyGroup(elements, boxes, true) : null;
+  const glyph = glyphs ? copyGroup(elements, boxes, true, gilded) : null;
   const copy = glyph && glyph.letters.length ? glyph : latin;
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
@@ -245,10 +375,10 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false} = {}) {
   build.width = copy.img.width;
   build.height = copy.img.height;
   return new Promise(resolve => {
-    const job = {mode: 'in', elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
+    const job = {mode: 'in', hold: gilded, gilded, elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
       morph: copy === latin ? null : morphOf(copy, latin, cells, wind), m: 0,
       share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
-      done: () => { show(); resolve(); }, cancel: resolve};
+      done: () => { if (!gilded) show(); resolve(); }, cancel: resolve};
     for (const [cell, g] of flights) {
       g.mode = 2; g.job = job; g.clock = 0;
       g.until = cell.t;                         // lands as its cell reappears
@@ -263,7 +393,7 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false} = {}) {
 // All the elements' text drawn into one copy, where each sits on the page.
 // With `glyphs`, letters are drawn in the Navigator's script instead, and
 // the copy also lists each letter's box (for turning glyphs into letters).
-function copyGroup(elements, boxes, glyphs = false) {
+function copyGroup(elements, boxes, glyphs = false, gilded = false) {
   const styles = elements.map(e => getComputedStyle(e));
   const size = Math.max(...styles.map(st => parseFloat(st.fontSize) || 20));
   const pad = Math.ceil(size * 0.45);
@@ -273,9 +403,10 @@ function copyGroup(elements, boxes, glyphs = false) {
   const img = document.createElement('canvas');
   img.width = Math.ceil(w * dpr);
   img.height = Math.ceil(h * dpr);
-  const g = img.getContext('2d', {willReadFrequently: true});
+  let g = img.getContext('2d', {willReadFrequently: true});
   g.scale(dpr, dpr);
   const letters = [];
+  let lineHeight = size * 1.35;
   elements.forEach((e, i) => {
     const st = styles[i], b = boxes[i], text = e.textContent;
     if (!b.width) return;
@@ -284,10 +415,11 @@ function copyGroup(elements, boxes, glyphs = false) {
     if ('letterSpacing' in g) g.letterSpacing = spacing(st);
     const ascent = g.measureText(text).fontBoundingBoxAscent ?? fs * 0.9;
     const baseline = b.top - y0 + ascent;
-    g.fillStyle = st.color;
-    g.strokeStyle = st.color;
-    g.shadowColor = 'rgba(240, 190, 90, .5)';
-    g.shadowBlur = fs * 0.3;
+    lineHeight = parseFloat(st.lineHeight) || fs * 1.35;
+    g.fillStyle = gilded ? '#fff' : st.color;
+    g.strokeStyle = gilded ? '#fff' : st.color;
+    g.shadowColor = gilded ? 'transparent' : 'rgba(240, 190, 90, .5)';
+    g.shadowBlur = gilded ? 0 : fs * 0.3;
     if (!glyphs) { g.fillText(text, b.left - x0, baseline); return; }
     const cap = g.measureText('H').actualBoundingBoxAscent || fs * 0.7;
     const small = g.measureText('x').actualBoundingBoxAscent || fs * 0.55;
@@ -301,7 +433,7 @@ function copyGroup(elements, boxes, glyphs = false) {
       if (/[a-z]/i.test(ch)) {
         const height = ch === ch.toUpperCase() ? cap : small;
         const width = Math.max(advance * 0.74, height * 0.55);
-        drawGlyph(g, ch, cx + (advance - width) / 2, baseline, width, height, fs * 0.075);
+        drawGlyph(g, ch, cx + (advance - width) / 2, baseline, width, height, fs * (gilded ? 0.11 : 0.075));
         letters.push({x0: x0 + cx - (k === 0 ? pad : 0), x1: x0 + cx + advance + (k === chars.length - 1 ? pad : 0),
           y0: b.top - pad, y1: b.bottom + pad});
       } else {
@@ -310,6 +442,11 @@ function copyGroup(elements, boxes, glyphs = false) {
     });
   });
   g.setTransform(1, 0, 0, 1, 0, 0);
+  if (gilded) {
+    const top = Math.min(...boxes.map(b => b.top)) - y0;
+    const gold = gild(img, size, top, lineHeight);
+    return {img: gold, g: gold.getContext('2d', {willReadFrequently: true}), x: x0, y: y0, w, h, letters};
+  }
   return {img, g, x: x0, y: y0, w, h, letters};
 }
 
@@ -382,6 +519,7 @@ function frame(now) {
       }
     } else {
       if (job.cancelled || !job.elements.every(e => e.isConnected)) { if (!job.cancelled) job.cancel(); job.cancelled = true; continue; }
+      if (job.hold && job.shownOnce) { ctx.drawImage(job.build, job.copy.x * dpr, job.copy.y * dpr); jobs[kept++] = job; continue; }
       while (job.next < cells.length && cells[job.next].t <= job.age) {
         const cell = cells[job.next++];
         job.bg.drawImage(copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
@@ -396,10 +534,10 @@ function frame(now) {
         }
       }
       const finished = job.next >= cells.length && (!job.morph || job.m >= job.morph.length);
-      if (finished && job.shownOnce) continue;
+      if (finished && job.shownOnce && !job.hold) continue;
       ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
       // once complete, hand over to the page's own text, one frame later
-      if (finished) { job.done(); job.shownOnce = true; }
+      if (finished && !job.shownOnce) { job.done(); job.shownOnce = true; }
       jobs[kept++] = job;
     }
   }
@@ -471,4 +609,7 @@ function hide(element) {
   element.style.opacity = '0';
 }
 
-export const ready = document.fonts?.load?.('600 30px Cinzel').catch(() => {}) ?? Promise.resolve();
+export const ready = Promise.all([
+  document.fonts?.load?.('600 30px Cinzel'),
+  document.fonts?.load?.('30px UnifrakturMaguntia'),
+]).catch(() => {});
