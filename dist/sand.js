@@ -8,7 +8,7 @@
 // blows in on the current and fuses into solid letters, and then the page's
 // own text takes over.
 //
-//   gather(element)             the element's text forms out of dust
+//   gather(elements)            the elements' text forms out of dust (a promise)
 //   scatter(elements)           the elements' text disintegrates
 //   scatterAt(text, x, middle)  the same for text drawn at a place (deleted letters)
 
@@ -114,7 +114,8 @@ function cellsOf(copy, timing) {
 // ---------- jobs (a copy being eroded or built) and grains ----------
 const jobs = [];
 const grains = [];
-const MAX = 45000;
+const MAX = 30000;
+const BUDGET = 9000;   // most grains one piece of text gives, to keep tablets smooth
 
 function start() {
   if (running) return;
@@ -154,7 +155,7 @@ export function scatter(elements, {sweep = 0.9, rise = 1} = {}) {
   if (!elements.length) return;
   const boxes = elements.map(e => textBox(e));
   if (still.matches) { for (const e of elements) hide(e); return; }
-  for (const job of jobs) if (job.element && elements.includes(job.element)) job.cancelled = true;
+  for (const job of jobs) if (job.elements && job.elements.some(e => elements.includes(e))) { job.cancelled = true; job.cancel(); }
   const wind = gust(rise);
   const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
   const timing = erosion(left, right, sweep, wind);
@@ -186,46 +187,103 @@ function erosion(left, right, sweep, wind) {
 }
 
 function erode(copy, timing, wind) {
-  jobs.push({mode: 'out', copy, cells: cellsOf(copy, timing), next: 0, age: 0, wind});
+  const cells = cellsOf(copy, timing);
+  const solid = cells.filter(c => c.a > 50).length;
+  jobs.push({mode: 'out', copy, cells, next: 0, age: 0, wind, share: Math.min(0.85, BUDGET / Math.max(1, solid))});
 }
 
 // ---------- text coming: it forms out of dust ----------
-export function gather(element, duration = 1.1) {
-  const b = textBox(element);
-  const show = () => { element.style.transition = 'none'; element.style.opacity = '1'; };
-  element.style.transition = 'none';
-  element.style.opacity = '0';
-  if (still.matches || !b.width) { show(); return; }
-  const copy = copyOf(element.textContent, b.left, b.top, getComputedStyle(element));
-  if (!copy) { show(); return; }
-  const wind = gust(1);
-  // upwind edge first, with a ragged front
-  const span = Math.max(1, b.width);
+// The fade-out played backwards: one build for all the elements together.
+// Each grain follows a real path of loose dust on the current, simulated
+// forwards from its cell and then played in reverse, so the dust streams
+// in exactly as it streams out, and the cell appears as the grain lands.
+// Resolves once the page's own text has taken over.
+const PATH = 14;   // samples along each grain's path
+export function gather(elements, {sweep = 0.9, rise = 1} = {}) {
+  elements = (elements instanceof Element ? [elements] : [...elements]).filter(e => e.textContent.trim());
+  const show = () => { for (const e of elements) { e.style.transition = 'none'; e.style.opacity = '1'; } };
+  for (const e of elements) hide(e);
+  if (!elements.length) return Promise.resolve();
+  const boxes = elements.map(e => textBox(e));
+  const copy = still.matches ? null : copyGroup(elements, boxes);
+  if (!copy) { show(); return Promise.resolve(); }
+  const wind = gust(rise);
+  const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
+  const span = Math.max(1, right - left);
+  // the mirror of erosion: the upwind edge forms first, along a ragged front
+  const lead = 0.8;   // time for the first grains to arrive
   const timing = (x, y) => {
-    const u = wind.dir > 0 ? (x - b.left) / span : (b.right - x) / span;
-    return 0.35 + duration * 0.45 * u + duration * 0.35 * ragged(x, y, wind.seed);
+    const u = wind.dir > 0 ? (x - left) / span : (right - x) / span;
+    return lead + sweep * u + 0.55 * ragged(x, y, wind.seed) + Math.random() * 0.05;
   };
   const cells = cellsOf(copy, timing);
   const build = document.createElement('canvas');
   build.width = copy.img.width;
   build.height = copy.img.height;
-  const job = {mode: 'in', element, copy, build, bg: build.getContext('2d'), cells, next: 0, age: 0, done: show};
-  // each solid cell is carried in by a grain that left from upwind and below
-  for (const cell of cells) {
-    if (cell.a < 70) continue;
-    const travel = 0.35 + Math.random() * 0.5;
-    if (cell.t - travel < 0) continue;
-    const reach = 40 + Math.random() * 140;
-    addGrain({
-      mode: 2, job, tx: cell.pageX, ty: cell.pageY,
-      sx: cell.pageX - wind.dir * reach, sy: cell.pageY + reach * (0.35 + Math.random() * 0.4),
-      x: 0, y: 0, age: 0, from: cell.t - travel, until: cell.t,
-      swirl: 8 + Math.random() * 22, phase: Math.random() * 6.28,
-      size: 0.6 + Math.random() * 1.1, gold: (Math.random() * GOLD.length) | 0, alpha: 0.7 + Math.random() * 0.3,
-    });
-  }
-  jobs.push(job);
-  start();
+  return new Promise(resolve => {
+    const job = {mode: 'in', elements, copy, build, bg: build.getContext('2d'), cells, next: 0, age: 0,
+      done: () => { show(); resolve(); }, cancel: resolve};
+    const solid = cells.filter(c => c.a > 50).length;
+    const share = Math.min(0.85, BUDGET / Math.max(1, solid));
+    for (const cell of cells) {
+      if (cell.a <= 50 || Math.random() >= share) continue;
+      const g = loose(cell.pageX, cell.pageY, wind, cell.a);
+      const travel = Math.min(cell.t, 0.55 + Math.random() * 0.6);
+      // simulate it leaving, forwards from the cell
+      const path = new Float32Array(PATH * 2);
+      const steps = PATH - 1, dt = travel / steps;
+      for (let i = 0; i <= steps; i++) {
+        path[i * 2] = g.x; path[i * 2 + 1] = g.y;
+        step(g, dt);
+      }
+      g.mode = 2; g.job = job; g.path = path; g.travel = travel; g.age = 0;
+      g.from = cell.t - travel; g.until = cell.t;
+      g.life = travel / 0.8;   // so it arrives in full gold, faint at the far end
+      addGrain(g);
+    }
+    jobs.push(job);
+    start();
+  });
+}
+
+// All the elements' text drawn into one copy, where each sits on the page.
+function copyGroup(elements, boxes) {
+  const styles = elements.map(e => getComputedStyle(e));
+  const size = Math.max(...styles.map(st => parseFloat(st.fontSize) || 20));
+  const pad = Math.ceil(size * 0.45);
+  const x0 = Math.min(...boxes.map(b => b.left)) - pad, y0 = Math.min(...boxes.map(b => b.top)) - pad;
+  const w = Math.ceil(Math.max(...boxes.map(b => b.right)) - x0 + pad), h = Math.ceil(Math.max(...boxes.map(b => b.bottom)) - y0 + pad);
+  if (w < 1 || h < 1) return null;
+  const img = document.createElement('canvas');
+  img.width = Math.ceil(w * dpr);
+  img.height = Math.ceil(h * dpr);
+  const g = img.getContext('2d', {willReadFrequently: true});
+  g.scale(dpr, dpr);
+  elements.forEach((e, i) => {
+    const st = styles[i], b = boxes[i];
+    if (!b.width) return;
+    g.font = fontOf(st);
+    if ('letterSpacing' in g) g.letterSpacing = spacing(st);
+    const ascent = g.measureText(e.textContent).fontBoundingBoxAscent ?? (parseFloat(st.fontSize) || 20) * 0.9;
+    g.fillStyle = st.color;
+    g.shadowColor = 'rgba(240, 190, 90, .5)';
+    g.shadowBlur = (parseFloat(st.fontSize) || 20) * 0.3;
+    g.fillText(e.textContent, b.left - x0, b.top - y0 + ascent);
+  });
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  return {img, g, x: x0, y: y0, w, h};
+}
+
+// One step of a loose grain on the current.
+function step(g, dt) {
+  g.age += dt;
+  g.vx += (g.push + Math.sin(g.y * 0.03 + g.age * 2.3 + g.phase) * g.swirl * 3) * dt;
+  g.vy += (-g.lift + Math.cos(g.x * 0.025 + g.age * 1.7 + g.phase) * g.swirl * 2) * dt;
+  g.vx *= 1 - 0.6 * dt;
+  g.vy *= 1 - 0.6 * dt;
+  g.x += g.vx * dt;
+  g.y += g.vy * dt;
+  g.angle += g.spin * dt;
 }
 
 // ---------- each frame ----------
@@ -234,6 +292,7 @@ function frame(now) {
   last = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = 1;   // the copies are drawn whole, not at the last grain's alpha
 
   // copies: erode or build, then draw
   let kept = 0;
@@ -244,14 +303,14 @@ function frame(now) {
       while (job.next < cells.length && cells[job.next].t <= job.age) {
         const cell = cells[job.next++];
         copy.g.clearRect(cell.x, cell.y, cell.c, cell.c);
-        if (cell.a > 50 && Math.random() < 0.85) addGrain(loose(cell.pageX, cell.pageY, job.wind, cell.a));
+        if (cell.a > 50 && Math.random() < job.share) addGrain(loose(cell.pageX, cell.pageY, job.wind, cell.a));
       }
       if (job.next < cells.length) {
         ctx.drawImage(copy.img, copy.x * dpr, copy.y * dpr);
         jobs[kept++] = job;
       }
     } else {
-      if (job.cancelled || !job.element.isConnected) { job.cancelled = true; continue; }
+      if (job.cancelled || !job.elements.every(e => e.isConnected)) { if (!job.cancelled) job.cancel(); job.cancelled = true; continue; }
       while (job.next < cells.length && cells[job.next].t <= job.age) {
         const cell = cells[job.next++];
         job.bg.drawImage(copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
@@ -270,28 +329,25 @@ function frame(now) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   let alive = 0;
   for (const g of grains) {
-    g.age += dt;
     if (g.mode === 1) {
-      if (g.age > g.life) continue;
+      if (g.age + dt > g.life) continue;
+      step(g, dt);
       const k = g.age / g.life;
-      g.vx += (g.push + Math.sin(g.y * 0.03 + g.age * 2.3 + g.phase) * g.swirl * 3) * dt;
-      g.vy += (-g.lift + Math.cos(g.x * 0.025 + g.age * 1.7 + g.phase) * g.swirl * 2) * dt;
-      g.vx *= 1 - 0.6 * dt;
-      g.vy *= 1 - 0.6 * dt;
-      g.x += g.vx * dt;
-      g.y += g.vy * dt;
-      g.angle += g.spin * dt;
       const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
       draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), fade * g.alpha);
     } else {
-      if (g.age >= g.until || g.job.cancelled) continue;
-      if (g.age < g.from) { grains[alive++] = g; continue; }
-      const k = (g.age - g.from) / (g.until - g.from);
-      const e = 1 - Math.pow(1 - k, 3);
-      const s = Math.sin(k * Math.PI) * g.swirl;
-      g.x = g.sx + (g.tx - g.sx) * e + s * Math.sin(g.phase + k * 4);
-      g.y = g.sy + (g.ty - g.sy) * e + s * Math.cos(g.phase + k * 3);
-      draw(g, Math.max(0, Math.round((1 - k) * (SHADES - 1) * 0.7)), Math.min(1, k * 4) * g.alpha);
+      g.clock = (g.clock || 0) + dt;
+      if (g.clock >= g.until || g.job.cancelled) continue;
+      if (g.clock < g.from) { grains[alive++] = g; continue; }
+      // where it would be this long after leaving its cell, played backwards
+      const p = g.until - g.clock;                       // time left before it lands
+      const f = (p / g.travel) * (PATH - 1), i = Math.min(PATH - 2, f | 0), r = f - i;
+      g.x = g.path[i * 2] + (g.path[i * 2 + 2] - g.path[i * 2]) * r;
+      g.y = g.path[i * 2 + 1] + (g.path[i * 2 + 3] - g.path[i * 2 + 1]) * r;
+      g.angle -= g.spin * dt;
+      const k = p / g.life;
+      const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+      draw(g, Math.min(SHADES - 1, (k * 1.5 * SHADES) | 0), Math.min(1, fade) * g.alpha);
     }
     grains[alive++] = g;
   }
