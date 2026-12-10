@@ -21,6 +21,7 @@ export function unlockSound() {
     master.connect(context.destination);
   }
   if (context.state === 'suspended') context.resume();
+  loadChant();   // fetch the chant as soon as sound is allowed
 }
 
 // Brown noise: random steps, each leaning on the last, so the energy sits low.
@@ -108,4 +109,89 @@ export function leaveSound() {
     osc.start(at);
     osc.stop(at + 0.15);
   }
+}
+
+// ---------- the creature's chant ----------
+// A bank of short phrases in a deep throat-singing voice, in a language of
+// its own (sounds/chant). Each answer gets its own chant: the answer's words
+// pick which phrases, how many (longer answers chant longer), a slight shift
+// of pitch, and whether it ends with the shout. Phrases heard just before are
+// avoided, so it is never quite the same twice.
+let bank, chant;
+const recent = [];
+function loadChant() {
+  if (bank || !context) return bank;
+  const base = new URL('./sounds/chant/', import.meta.url);
+  bank = fetch(new URL('clips.json', base)).then(r => r.json()).then(list => Promise.all(list.map(async clip => {
+    const data = await (await fetch(new URL(clip.file + '.mp3', base))).arrayBuffer();
+    clip.buffer = await new Promise((ok, fail) => context.decodeAudioData(data, ok, fail));
+    return clip;
+  }))).catch(() => { bank = null; return null; });
+  return bank;
+}
+
+function seeded(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {   // mulberry32
+    h = (h + 0x6D2B79F5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export async function chantFor(text) {
+  stopChant();
+  if (!context) return;
+  const clips = await loadChant();
+  if (!clips) return;
+  const random = seeded(text + '#' + recent.join());
+  const lines = clips.filter(c => c.kind === 'line');
+  const ends = clips.filter(c => c.kind === 'end');
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const count = Math.max(1, Math.min(4, Math.round(words / 12) + 1));
+  const pick = [];
+  for (let i = 0; i < count; i++) {
+    const fresh = lines.filter(c => !recent.includes(c.file) && !pick.includes(c));
+    const pool = fresh.length ? fresh : lines.filter(c => !pick.includes(c));
+    const clip = pool[Math.floor(random() * pool.length)];
+    pick.push(clip);
+    recent.push(clip.file);
+  }
+  while (recent.length > 8) recent.shift();
+  if (random() < 0.6) pick.push(ends[Math.floor(random() * ends.length)]);
+  // a little lower or higher each time, never far from its own deep voice
+  const rate = 2 ** ([-1, -0.5, 0, 0, 0.5][Math.floor(random() * 5)] / 12);
+
+  const gain = context.createGain();
+  const now = context.currentTime + 0.05;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.8, now + 0.4);
+  gain.connect(master);
+  const sources = [];
+  let at = now;
+  for (const clip of pick) {
+    const source = context.createBufferSource();
+    source.buffer = clip.buffer;
+    source.playbackRate.value = rate;
+    source.connect(gain);
+    source.start(at);
+    sources.push(source);
+    at += clip.next / rate;
+  }
+  chant = {gain, sources};
+}
+
+// The chant fades away (when a new question is begun).
+export function stopChant() {
+  if (!chant) return;
+  const {gain, sources} = chant;
+  chant = null;
+  const now = context.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(gain.gain.value, now);
+  gain.gain.linearRampToValueAtTime(0, now + 1.2);
+  for (const source of sources) { try { source.stop(now + 1.3); } catch {} }
+  setTimeout(() => gain.disconnect(), 1500);
 }

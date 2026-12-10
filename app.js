@@ -1,6 +1,6 @@
 import {createScene} from './scene.js?v=17';
 import * as sand from './sand.js?v=17';
-import {startAmbience, approachSound, leaveSound, unlockSound, muted, setMuted} from './sound.js?v=1';
+import {startAmbience, approachSound, leaveSound, unlockSound, chantFor, stopChant, muted, setMuted} from './sound.js?v=2';
 
 const input = document.querySelector('#prompt');
 const reply = document.querySelector('#reply');
@@ -151,7 +151,7 @@ async function showAnswer(text) {
   sand.scatter(reply.children, {sweep: 1.2});
 }
 // typing a new question lets the answer go (even while it is still forming)
-input.addEventListener('input', () => { if (input.value.trim()) skip?.(); });
+input.addEventListener('input', () => { if (input.value.trim()) { skip?.(); stopChant(); } });
 
 // ---------- where answers come from ----------
 // Navigator's own reply server (server/) answers in the creature's voice.
@@ -255,6 +255,7 @@ form.addEventListener('submit', async event => {
   // a previous answer still showing crumbles away
   shownAt++;
   skip?.();
+  stopChant();
   sand.scatter(reply.children, {sweep: 0.5});
 
   // It swims up while the answer forms, and once it reaches the front of the
@@ -268,6 +269,7 @@ form.addEventListener('submit', async event => {
   const words = await answer;
   setBusy(false);
   showAnswer(words);
+  chantFor(words);   // it chants as its answer forms
   if (document.hasFocus() && isPageBackground(document.activeElement)) focusPrompt();
 });
 
