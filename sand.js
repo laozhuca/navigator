@@ -67,10 +67,9 @@ function ragged(x, y, seed) {
 
 
 // ---------- worn gold ----------
-// Turns white text shapes (a canvas in device pixels) into old, worn gold:
-// chips knocked out of the edges, a dark extruded depth below and to the
-// right, a polished face banded with light like cast metal, a bevel lit
-// from the top left, and fine pitting.
+// Turns white text shapes (a canvas in device pixels) into old, worn
+// letters: chips knocked out of the edges and fine pitting, in the text's
+// own flat colour, with a warm glow.
 function tinted(mask, paint) {
   const c = document.createElement('canvas');
   c.width = mask.width; c.height = mask.height;
@@ -81,15 +80,7 @@ function tinted(mask, paint) {
   g.fillRect(0, 0, c.width, c.height);
   return c;
 }
-function rim(mask, dx, dy, paint) {
-  // the parts of the shape that its own shifted copy does not cover
-  const c = tinted(mask, paint);
-  const g = c.getContext('2d');
-  g.globalCompositeOperation = 'destination-out';
-  g.drawImage(mask, dx, dy);
-  return c;
-}
-function gild(mask, size, lineTop, lineHeight) {
+function gild(mask, size, color) {
   const W = mask.width, H = mask.height, u = size * dpr;   // u: one em in device pixels
   const mg = mask.getContext('2d', {willReadFrequently: true});
   // chips: irregular bites out of the edges
@@ -124,39 +115,10 @@ function gild(mask, size, lineTop, lineHeight) {
   }
   mg.globalCompositeOperation = 'source-over';
 
-  // the face: bands of light across each line, like polished cast gold
-  const band = document.createElement('canvas');
-  band.width = 1; band.height = Math.max(2, Math.round(lineHeight * dpr));
-  const bg = band.getContext('2d');
-  const grad = bg.createLinearGradient(0, 0, 0, band.height);
-  [[0, '#5a3810'], [0.22, '#a8741f'], [0.36, '#f2cf7a'], [0.44, '#fff0c0'], [0.52, '#d9a441'],
-    [0.64, '#7d4e14'], [0.74, '#c08a2c'], [0.86, '#e8bd62'], [1, '#5a3810']].forEach(([o, c]) => grad.addColorStop(o, c));
-  bg.fillStyle = grad;
-  bg.fillRect(0, 0, 1, band.height);
-  const pattern = mg.createPattern(band, 'repeat');
-  pattern.setTransform?.(new DOMMatrix([1, 0, 0, 1, 0, Math.round(lineTop * dpr)]));
-  const face = tinted(mask, pattern);
-  const fg = face.getContext('2d');
-  fg.globalCompositeOperation = 'source-atop';
-  const d = Math.max(1, u * 0.035);
-  fg.globalAlpha = 0.85; fg.drawImage(rim(mask, d, d, '#fff4cc'), 0, 0);        // lit edge, top left
-  fg.globalAlpha = 0.8; fg.drawImage(rim(mask, -d, -d, '#2e1a05'), 0, 0);       // shaded edge, bottom right
-  fg.globalAlpha = 0.5; fg.drawImage(rim(mask, d * 0.5, d * 0.5, '#fffbe8'), 0, 0);
-
-  // put together: soft shadow, then the extruded depth, then the face
-  const out = document.createElement('canvas');
-  out.width = W; out.height = H;
+  // the face: flat, in the text's own colour
+  const out = tinted(mask, color);
   const og = out.getContext('2d');
-  const depth = tinted(mask, '#3d2508');
-  og.shadowColor = 'rgba(0, 0, 0, .6)';
-  og.shadowBlur = u * 0.12;
-  og.shadowOffsetX = u * 0.03; og.shadowOffsetY = u * 0.05;
-  const steps = Math.max(2, Math.round(u * 0.06));
-  for (let i = steps; i >= 1; i--) {
-    og.drawImage(depth, i * 0.6, i);
-    if (i === steps) { og.shadowColor = 'transparent'; }
-  }
-  og.drawImage(face, 0, 0);
+
   // a warm glow around it all: a tight bright halo and a wide soft one
   og.globalCompositeOperation = 'destination-over';
   const halo = tinted(mask, '#ffcf6a');
@@ -412,7 +374,6 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
   let g = img.getContext('2d', {willReadFrequently: true});
   g.scale(dpr, dpr);
   const letters = [];
-  let lineHeight = size * 1.35;
   elements.forEach((e, i) => {
     const st = styles[i], b = boxes[i];
     const text = st.textTransform === 'uppercase' ? e.textContent.toUpperCase() : e.textContent;
@@ -422,7 +383,6 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
     if ('letterSpacing' in g) g.letterSpacing = spacing(st);
     const ascent = g.measureText(text).fontBoundingBoxAscent ?? fs * 0.9;
     const baseline = b.top - y0 + ascent;
-    lineHeight = parseFloat(st.lineHeight) || fs * 1.35;
     g.fillStyle = gilded ? '#fff' : st.color;
     g.strokeStyle = gilded ? '#fff' : st.color;
     g.shadowColor = gilded ? 'transparent' : 'rgba(240, 190, 90, .5)';
@@ -450,8 +410,7 @@ function copyGroup(elements, boxes, glyphs = false, gilded = false) {
   });
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (gilded) {
-    const top = Math.min(...boxes.map(b => b.top)) - y0;
-    const gold = gild(img, size, top, lineHeight);
+    const gold = gild(img, size, styles[0].color);
     return {img: gold, g: gold.getContext('2d', {willReadFrequently: true}), x: x0, y: y0, w, h, letters};
   }
   return {img, g, x: x0, y: y0, w, h, letters};
@@ -467,7 +426,17 @@ function morphOf(glyph, latin, cells, wind) {
   const c = Math.max(1, Math.round(1.6 * dpr));
   // when each letter has fully formed
   const formed = glyph.letters.map(() => 0);
-  const which = (px, py) => glyph.letters.findIndex(L => px >= L.x0 && px < L.x1 && py >= L.y0 && py < L.y1);
+  // the letter a spot belongs to: across, the letter it lies within; up and
+  // down, the nearest line (the glow reaches into the next line)
+  const which = (px, py) => {
+    let best = -1, near = Infinity;
+    glyph.letters.forEach((L, i) => {
+      if (px < L.x0 || px >= L.x1 || py < L.y0 || py >= L.y1) return;
+      const d = Math.abs(py - (L.y0 + L.y1) / 2);
+      if (d < near) { near = d; best = i; }
+    });
+    return best;
+  };
   for (const cell of cells) {
     const i = which(cell.pageX, cell.pageY);
     if (i >= 0) formed[i] = Math.max(formed[i], cell.t);
