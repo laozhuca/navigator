@@ -37,6 +37,12 @@ export function createScene(canvas, onProgress = () => {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
   camera.position.set(0, 0, 0);
 
+  // On iPad and iPhone the glow effect (bloom) goes wrong on the graphics
+  // chip: it produces invalid values and smears them into faint coloured
+  // blobs all over the water. There the bloom is left out; the eyes still
+  // glow from their own shading, and look nearly the same. (?plain forces it.)
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const plain = apple || new URLSearchParams(location.search).has('plain');
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // On iPad some pixels come out of the render as invalid values (not a
@@ -66,7 +72,7 @@ export function createScene(canvas, onProgress = () => {}) {
   });
   composer.addPass(clean);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.35, 0.9);
-  composer.addPass(bloom);
+  if (!plain) composer.addPass(bloom);
   composer.addPass(new OutputPass());
   // The murk is a smooth, dark gradient: stored at 8 bits a channel, red,
   // green and blue step at different places and leave faint coloured
