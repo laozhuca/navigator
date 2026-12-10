@@ -118,6 +118,9 @@ function gild(mask, size, color) {
   // the face: flat, in the text's own colour
   const out = tinted(mask, color);
   const og = out.getContext('2d');
+  const face = document.createElement('canvas');
+  face.width = W; face.height = H;
+  face.getContext('2d').drawImage(out, 0, 0);
 
   // a warm glow around it all: a tight bright halo and a wide soft one
   og.globalCompositeOperation = 'destination-over';
@@ -128,7 +131,25 @@ function gild(mask, size, color) {
   og.shadowColor = 'rgba(240, 165, 60, .6)';
   og.shadowBlur = u * 0.6;
   og.drawImage(halo, 0, 0);
+  out.face = face; out.u = u;
   return out;
+}
+
+// The same warm glow as gild's, around whatever faces are drawn on `from`:
+// text still forming (or turning from glyphs into letters) glows around
+// exactly what is there, never cut off at the edge of a letter's share.
+// Worked out at half size (it is soft anyway): a quarter of the work.
+function glowAround(to, from, u) {
+  const g = to.getContext('2d');
+  const k = to.width / from.width;
+  g.clearRect(0, 0, to.width, to.height);
+  g.shadowColor = 'rgba(255, 205, 110, .85)';
+  g.shadowBlur = u * 0.22 * k;
+  g.drawImage(from, 0, 0, to.width, to.height);
+  g.shadowColor = 'rgba(240, 165, 60, .6)';
+  g.shadowBlur = u * 0.6 * k;
+  g.drawImage(from, 0, 0, to.width, to.height);
+  g.shadowColor = 'transparent';
 }
 
 // ---------- an exact copy of the text, cut into cells ----------
@@ -344,9 +365,14 @@ export function gather(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded 
   const build = document.createElement('canvas');
   build.width = copy.img.width;
   build.height = copy.img.height;
+  // gold text is built as bare faces, its glow worked out from them
+  const faces = gilded && copy.img.face && latin.img.face;
+  const glow = faces ? document.createElement('canvas') : null;
+  if (glow) { glow.width = Math.ceil(build.width / 2); glow.height = Math.ceil(build.height / 2); }
   return new Promise(resolve => {
     const job = {mode: 'in', hold: gilded, gilded, elements, copy, latin, build, bg: build.getContext('2d'), cells, next: 0, age: 0, wind,
       morph: copy === latin ? null : morphOf(copy, latin, cells, wind, beats?.end), m: 0, clock: beats?.clock,
+      src: faces ? copy.img.face : copy.img, latinSrc: faces ? latin.img.face : latin.img, glow, glowAt: -1, u: copy.img.u,
       share: Math.min(0.5, BUDGET / Math.max(1, cells.length)),
       done: () => { if (!gilded) show(); resolve(); }, cancel: resolve};
     for (const [cell, g] of flights) {
@@ -538,21 +564,42 @@ function frame(now) {
     } else {
       if (job.cancelled || !job.elements.every(e => e.isConnected)) { if (!job.cancelled) job.cancel(); job.cancelled = true; continue; }
       if (job.hold && job.shownOnce) { ctx.drawImage(job.build, job.copy.x * dpr, job.copy.y * dpr); jobs[kept++] = job; continue; }
+      let changed = false;
       while (job.next < cells.length && cells[job.next].t <= job.age) {
         const cell = cells[job.next++];
-        job.bg.drawImage(copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
+        job.bg.drawImage(job.src || copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
+        changed = true;
       }
       // then, glyph by glyph, into English letters
       if (job.morph) {
         while (job.m < job.morph.length && job.morph[job.m].t <= job.age) {
           const e = job.morph[job.m++];
           job.bg.clearRect(e.x, e.y, e.c, e.c);
-          job.bg.drawImage(job.latin.img, e.x, e.y, e.c, e.c, e.x, e.y, e.c, e.c);
+          job.bg.drawImage(job.latinSrc || job.latin.img, e.x, e.y, e.c, e.c, e.x, e.y, e.c, e.c);
+          changed = true;
           if (e.a > 50 && Math.random() < job.share) addGrain(loose(e.pageX, e.pageY, job.wind, e.a * 0.8));
         }
       }
       const finished = job.next >= cells.length && (!job.morph || job.m >= job.morph.length);
       if (finished && job.shownOnce && !job.hold) continue;
+      if (job.glow) {
+        // the glow follows the faces, at most 20 times a second (and once more at the end)
+        if (changed) job.glowDirty = true;
+        if (job.glowDirty && (job.age - job.glowAt > 0.05 || finished)) {
+          glowAround(job.glow, job.build, job.u);
+          job.glowAt = job.age; job.glowDirty = false;
+        }
+        if (finished && job.hold) {   // held from now on: glow and faces as one picture
+          const whole = document.createElement('canvas');
+          whole.width = job.build.width; whole.height = job.build.height;
+          const g = whole.getContext('2d');
+          g.drawImage(job.glow, 0, 0, whole.width, whole.height);
+          g.drawImage(job.build, 0, 0);
+          job.build = whole; job.bg = g; job.glow = null;
+        } else {
+          ctx.drawImage(job.glow, copy.x * dpr, copy.y * dpr, job.build.width, job.build.height);
+        }
+      }
       ctx.drawImage(job.build, copy.x * dpr, copy.y * dpr);
       // once complete, hand over to the page's own text, one frame later
       if (finished && !job.shownOnce) { job.done(); job.shownOnce = true; }
