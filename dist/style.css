@@ -1,0 +1,56 @@
+/* Murky water: silt brown ground, pale sand text, answers in the creature's eye-blue. */
+:root { color-scheme: dark; background: #2b1f12; color: #d9c4a0;
+  --ink: #d9c4a0;
+  --eye: #8fd0ff;
+  --eye-glow: #2f8cff;
+  --font: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font: 400 clamp(18px, 2.2vw, 22px)/1.5 var(--font); }
+* { box-sizing: border-box; }
+body { margin: 0; }
+#water { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+main { position: fixed; inset: 0; pointer-events: none; padding: max(22px, env(safe-area-inset-top)) clamp(18px, 3vw, 54px) max(22px, env(safe-area-inset-bottom)); }
+
+/* The prompt sits at the top, as plain text with a soft block cursor. */
+form { position: relative; overflow: hidden; pointer-events: auto; margin-right: 34px; }
+input, #measure { font: inherit; letter-spacing: .02em; }
+input { width: 100%; height: 1.65em; padding: 0; border: 0; border-radius: 0; outline: none; background: transparent; caret-color: transparent; color: var(--ink); text-shadow: 0 0 10px rgba(0, 0, 0, .6); }
+#measure { position: absolute; visibility: hidden; white-space: pre; }
+#cursor { position: absolute; left: 0; top: .2em; width: .5em; height: 1.2em; background: var(--ink); opacity: .85; pointer-events: none; animation: blink 1.2s step-end infinite; }
+form:not(:focus-within) #cursor { animation: none; background: transparent; border: 1.5px solid var(--ink); opacity: .9; }
+@keyframes blink { 50% { opacity: 0; } }
+.busy #cursor { visibility: hidden; }
+
+/* A sent question sinks into the water and dissolves. */
+#sinking { position: fixed; white-space: pre; color: var(--ink); pointer-events: none; opacity: 0; }
+#sinking.go { animation: sink 2.4s ease-in forwards; }
+@keyframes sink { 0% { opacity: 1; filter: blur(0); transform: translateY(0); } 100% { opacity: 0; filter: blur(6px); transform: translateY(38vh) scale(.92); } }
+
+/* The answer floats in the middle of the screen, in the glow of its eyes. */
+output { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30ch, 86vw); text-align: center; text-wrap: balance;
+  font-size: clamp(22px, 3.4vw, 34px); line-height: 1.35; color: var(--eye);
+  text-shadow: 0 0 2px #fff6, 0 0 12px var(--eye-glow), 0 0 32px var(--eye-glow), 0 2px 18px #000;
+  opacity: 0; transition: opacity 1.6s ease, filter 2.4s ease; filter: blur(4px); pointer-events: auto; }
+output::before { content: ""; position: absolute; inset: -40% -25%; z-index: -1; background: radial-gradient(closest-side, rgba(20, 12, 4, .55), transparent); }
+output.shown { opacity: 1; filter: blur(0); }
+output.fading { opacity: 0; filter: blur(5px); transition: opacity 2.6s ease, filter 2.6s ease; }
+output span { opacity: 0; transition: opacity .5s ease; }
+output span.in { opacity: 1; }
+
+/* While the creature loads, a thin line of light spreads across the middle. */
+#progress { display: none; position: fixed; left: clamp(18px, 3vw, 54px); right: clamp(18px, 3vw, 54px); top: 50%; height: 2px; background: #1c140b; }
+#progress > div { height: 100%; background: var(--eye); transform: scaleX(var(--loaded, 0)); transition: transform .3s ease-out; box-shadow: 0 0 6px 1px var(--eye-glow), 0 0 24px 4px var(--eye-glow); }
+#progress > span { position: absolute; left: 0; right: 0; top: 1.2em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+#progress.full > div { animation: prepare 1.2s ease-in-out infinite alternate; }
+@keyframes prepare { to { opacity: .55; } }
+.loading #progress { display: block; animation: line-in .3s .4s both; }
+@keyframes line-in { from { opacity: 0; } }
+.loading form, .loading #sound { display: none; }
+
+/* Sound on or off: a soft pale dot in the top right corner, dim when muted. */
+#sound { position: fixed; top: max(14px, env(safe-area-inset-top)); right: clamp(10px, 2vw, 40px); width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; pointer-events: auto; }
+#sound::before { content: ""; position: absolute; inset: 14px; border-radius: 50%; background: var(--eye); filter: blur(2px); box-shadow: 0 0 8px 3px rgba(143, 208, 255, .55); opacity: .7; transition: opacity .3s, box-shadow .3s; }
+#sound:hover::before { opacity: 1; }
+#sound[aria-pressed="false"]::before { opacity: .18; box-shadow: none; }
+#sound:focus-visible { outline: 1px solid var(--eye); }
+
+@media (prefers-reduced-motion: reduce) { #cursor, #progress.full > div { animation: none; } #sinking.go { animation-duration: .01s; } output, output span { transition-duration: .2s; } }

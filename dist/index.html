@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" class="loading">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#2b1f12">
+  <meta name="description" content="Something lives in the murky water. Ask it a question and it swims up to answer.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <title>Navigator</title>
+  <link rel="stylesheet" href="./style.css?v=1">
+  <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+  <canvas id="water" aria-hidden="true"></canvas>
+  <main>
+    <div id="progress" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div><span aria-hidden="true">0%</span></div>
+    <form aria-label="Ask the Navigator">
+      <input id="prompt" aria-label="Ask the Navigator. Press Enter to send." type="text" enterkeyhint="send" autocomplete="off" maxlength="500" spellcheck="false" autofocus>
+      <span id="measure" aria-hidden="true"></span>
+      <span id="cursor" aria-hidden="true"></span>
+    </form>
+    <span id="sinking" aria-hidden="true"></span>
+    <button id="sound" type="button" aria-label="Sound" aria-pressed="true"></button>
+    <output id="reply" aria-label="The Navigator's answer" aria-live="polite"></output>
+  </main>
+  <script type="module" src="./app.js?v=1"></script>
+</body>
+</html>
