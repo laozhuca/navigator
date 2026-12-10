@@ -157,17 +157,58 @@ export function createScene(canvas, onProgress = () => {}) {
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, uniforms);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uGlow; varying float vEye;')
+        .replace('#include <common>', `#include <common>
+          uniform float uBlink; uniform float uGlow; varying float vEye; varying vec3 vSkin;
+          // skin detail, fixed to the body (its rest shape), so it never swims over the surface
+          float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+          float vnoise(vec3 x) {
+            vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+                       mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+          }
+          float veins(vec3 p) {   // thin branching ridges
+            float a = 1.0 - abs(vnoise(p * 9.0) * 2.0 - 1.0), b = 1.0 - abs(vnoise(p * 19.0 + 3.1) * 2.0 - 1.0);
+            return pow(a, 14.0) * 0.8 + pow(b, 18.0) * 0.5;
+          }
+          float skinHeight(vec3 p, float fade) {
+            float wrinkle = vnoise(p * vec3(34.0, 90.0, 34.0)) * 0.6 + vnoise(p * 60.0) * 0.4;   // fine creases, running across
+            float pores = vnoise(p * 210.0);
+            return wrinkle * 0.55 + (1.0 - smoothstep(0.22, 0.5, pores)) * -0.36 * fade + veins(p) * 0.35;
+          }`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float skinVein = veins(vSkin);
+          float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
+          diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.42, 0.62), skinVein * 0.55);   // dark veins under the skin`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = mix(0.38, 0.72, vnoise(vSkin * 15.0));   // wet in patches, duller in others`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          {
+            float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
+            float fade = 1.0 - smoothstep(0.35, 1.2, fw);           // pores only where they are big enough to see
+            float hgt = skinHeight(vSkin, fade) * 0.0045;
+            vec3 pos = -vViewPosition, dpdx = dFdx(pos), dpdy = dFdy(pos);
+            float hx = dFdx(hgt), hy = dFdy(hgt);
+            vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
+            float det = dot(dpdx, r1);
+            vec3 grad = sign(det) * (hx * r1 + hy * r2);
+            normal = normalize(abs(det) * normal - grad);
+          }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float lum = dot(diffuseColor.rgb, vec3(0.333));
           float notRed = 1.0 - smoothstep(0.02, 0.12, diffuseColor.r - diffuseColor.b);
           float eyeGlow = vEye * (1.0 - smoothstep(0.10, 0.32, lum)) * notRed * (1.0 - uBlink);
-          totalEmissiveRadiance += vec3(0.08, 0.45, 1.0) * eyeGlow * uGlow;`);
+          totalEmissiveRadiance += vec3(0.08, 0.45, 1.0) * eyeGlow * uGlow;
+          // light passing through flesh: a warm red glow where the surface turns away from the eye,
+          // and deeper red in the folds
+          float facing = saturate(dot(normal, normalize(vViewPosition)));
+          float rimSSS = pow(1.0 - facing, 2.5);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 0.3, 0.22) * (rimSSS * 0.48 + 0.04) * (1.0 - vEye);`);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uTime; uniform float uStrokeT; uniform float uStroke;
           uniform float uHeadYaw; uniform float uHeadPitch; uniform float uBlink; uniform float uSniff;
-          varying float vEye;
+          varying float vEye; varying vec3 vSkin;
           const vec3 F = ${v3(F.toArray())};
           const vec3 SIDE = ${v3(SIDE.toArray())};
           const vec3 PIVOT = vec3(0.10, -0.25, -0.05);
@@ -227,7 +268,7 @@ export function createScene(canvas, onProgress = () => {}) {
             float head = smoothstep(-0.05, 0.35, p0.y) * w;
             p += (p0 - vec3(0.0, 0.25, 0.25)) * head * 0.02 * sin(uTime * 1.1);
           }`)
-        .replace('#include <beginnormal_vertex>', `vec3 swP = position; vec3 objectNormal = normal; swim(swP, objectNormal);
+        .replace('#include <beginnormal_vertex>', `vec3 swP = position; vec3 objectNormal = normal; vSkin = position; swim(swP, objectNormal);
           #ifdef USE_TANGENT
             vec3 objectTangent = vec3(tangent.xyz);
           #endif`)
@@ -262,12 +303,16 @@ export function createScene(canvas, onProgress = () => {}) {
       gltf.scene.traverse(o => {
         if (!o.isMesh) return;
         o.frustumCulled = false;
-        const m = o.material;
+        // wet living skin: a thin clear film over soft flesh
+        const m = o.material.isMeshPhysicalMaterial ? o.material : Object.assign(new THREE.MeshPhysicalMaterial(), {
+          map: o.material.map, normalMap: o.material.normalMap, normalScale: o.material.normalScale, color: o.material.color,
+          aoMap: o.material.aoMap, side: o.material.side});
+        o.material = m;
         m.roughnessMap = null; m.metalnessMap = null;
-        m.roughness = 0.95; m.metalness = 0;
-        if ('specularIntensity' in m) m.specularIntensity = 0.15;
-        if ('clearcoat' in m) m.clearcoat = 0;
-        if ('sheen' in m) { m.sheen = 0.25; m.sheenRoughness = 1.0; m.sheenColor = new THREE.Color(0xffc8c0); }
+        m.roughness = 0.55; m.metalness = 0;
+        m.specularIntensity = 0.45;
+        m.clearcoat = 0.5; m.clearcoatRoughness = 0.25;
+        m.sheen = 0.35; m.sheenRoughness = 0.8; m.sheenColor = new THREE.Color(0xff9c8c);
         patchMaterial(m);
       });
       for (let i = 0; i < 2; i++) {
