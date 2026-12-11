@@ -18,6 +18,8 @@ const CLIPS = 23;            // servant/s01.mp4 .. s22.mp4 (head turns, glances,
 // (s00, meant to be a calm blinking clip, is left out: it never moves, so she seemed stuck while it played)
 const FIRST = 1;             // the clip both start on
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// iPhone and iPad keep to five clips (a mix of still and lively ones), all held in memory once fetched
+const POOL = apple ? [1, 3, 9, 13, 18] : Array.from({length: CLIPS - 1}, (_, i) => i + 1);
 let native = false;          // set once see-through video is known to work here
 const name = (i) => `s${String(i).padStart(2, '0')}`;
 const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=2`;
@@ -63,7 +65,7 @@ const stillImage = new Image();
 const playing = new Set();    // clips either figure is showing now, so they don't mirror each other
 function pick(current) {
   // any clip at random, but never the same one twice running, nor the one the other figure is showing
-  const have = Array.from({length: CLIPS - 1}, (_, i) => i + 1).filter((i) => i !== current && !playing.has(i));
+  const have = POOL.filter((i) => i !== current && !playing.has(i));
   return have[Math.floor(Math.random() * have.length)];
 }
 const makeVideo = () => {
