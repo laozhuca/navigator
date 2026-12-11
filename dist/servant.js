@@ -75,7 +75,10 @@ if (gl) {
       // she stands almost in darkness; one soft spotlight falls across her eyes
       vec2 d = (uv - vec2(.54, .42)) / vec2(.19, .07);
       float spot = exp(-1.4 * dot(d, d));
-      c *= .1 + 1.15 * spot;
+      // and a bigger, softer, dimmer pool of light over her body
+      vec2 b = (uv - vec2(.52, .74)) / vec2(.42, .36);
+      float body = exp(-1.2 * dot(b, b));
+      c *= .1 + 1.15 * spot + .38 * body;
       gl_FragColor = vec4(c * a, a);
     }`));
   gl.linkProgram(program);
