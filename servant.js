@@ -14,13 +14,15 @@
 // works there; if it does not, they are drawn as everywhere else.
 import {muted, setMuted} from './sound.js?v=6';
 
-const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
+const CLIPS = 23;            // servant/s01.mp4 .. s22.mp4 (head turns, glances, veil)
+// (s00, meant to be a calm blinking clip, is left out: it never moves, so she seemed stuck while it played)
+const FIRST = 1;             // the clip both start on
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let native = false;          // set once see-through video is known to work here
 const name = (i) => `s${String(i).padStart(2, '0')}`;
-const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=1`;
-const clipUrl = (i) => native ? hevcUrl(name(i)) : `./servant/${name(i)}.mp4?v=2`;
-const voiceUrl = (k) => native ? hevcUrl(k) : `./servant/${k}.mp4?v=2`;
+const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=2`;
+const clipUrl = (i) => native ? hevcUrl(name(i)) : `./servant/${name(i)}.mp4?v=3`;
+const voiceUrl = (k) => native ? hevcUrl(k) : `./servant/${k}.mp4?v=3`;
 const voices = {silence: null, speak: null};
 async function fetchUrl(url) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -60,11 +62,9 @@ const stillImage = new Image();
 
 const playing = new Set();    // clips either figure is showing now, so they don't mirror each other
 function pick(current) {
-  // the calm blinking clip comes up about a third of the time; never the same clip twice running (once there is a choice)
-  const have = Array.from({length: CLIPS}, (_, i) => i).filter((i) => i !== current && !playing.has(i));
-  const others = have.filter((i) => i !== 0);
-  if (have.includes(0) && (Math.random() < 0.33 || !others.length)) return 0;
-  return others[Math.floor(Math.random() * others.length)];
+  // any clip at random, but never the same one twice running, nor the one the other figure is showing
+  const have = Array.from({length: CLIPS - 1}, (_, i) => i + 1).filter((i) => i !== current && !playing.has(i));
+  return have[Math.floor(Math.random() * have.length)];
 }
 const makeVideo = () => {
   const v = document.createElement('video');
@@ -77,7 +77,7 @@ const makeVideo = () => {
 // the corner must come out clear and her body solid (where the transparency is dropped, the corner is black).
 async function seeThrough() {
   if (!apple || !makeVideo().canPlayType('video/mp4; codecs="hvc1"')) return false;
-  const url = await fetchUrl(hevcUrl('s00'));
+  const url = await fetchUrl(hevcUrl(name(FIRST)));
   if (!url) return false;
   const v = makeVideo();
   const ok = await new Promise((resolve) => {
@@ -102,7 +102,7 @@ async function seeThrough() {
     v.src = url; v.load();
   });
   v.removeAttribute('src'); v.load();
-  if (ok) cache.set(0, url); else URL.revokeObjectURL(url);
+  if (ok) cache.set(FIRST, url); else URL.revokeObjectURL(url);
   return ok;
 }
 
@@ -264,7 +264,7 @@ function figure(id, mirrored, startAt) {
   el.id = id; el.className = 'servant';
   el.setAttribute('aria-hidden', 'true');
   document.body.append(el);
-  let current = 0;
+  let current = FIRST;
   let video, next, voice;
   const screen = native ? nativeScreen(el, mirrored, () => video, () => [video, next, voice])
     : drawnScreen(el, mirrored, () => video);
@@ -301,8 +301,8 @@ function figure(id, mirrored, startAt) {
     return Math.abs(fx - 0.54) < 0.14 + 0.36 * fy;
   }
 
-  getClip(0).then(() => {
-    video.src = cache.get(0) || clipUrl(0);
+  getClip(FIRST).then(() => {
+    video.src = cache.get(FIRST) || clipUrl(FIRST);
     prepareNext();
     video.addEventListener('loadeddata', () => { video.currentTime = startAt; screen.cut(); play(); }, {once: true});
   });
@@ -411,7 +411,7 @@ function figure(id, mirrored, startAt) {
   document.documentElement.dataset.figures = native ? 'video' : 'drawn';
   stillImage.src = native ? './servant/hevc/still.png?v=1' : './servant/still.jpg?v=1';
   figure('servant', false, 0);
-  figure('servant-left', true, 4);   // starts mid-way through the blinking clip, out of step with the other
+  figure('servant-left', true, 2.5);   // starts half-way through the first clip, out of step with the other
   if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
   else addEventListener('load', () => setTimeout(fetchVoices, 1500), {once: true});
 })();
