@@ -16,12 +16,15 @@ export function makeUniforms() {
 // The shader untwists it: torso turns +17°, head -17°.
 const F = new THREE.Vector3(-0.34, 0, 0.94).normalize();
 const SIDE = new THREE.Vector3(0, 1, 0).cross(F).normalize();
-// Dog-paddle: arms alternate, legs alternate a quarter beat behind. hip, foot, phase, amplitude, radius.
+// Dog-paddle: arms alternate, legs alternate a quarter beat behind.
+// Only the lower part of each limb hangs free: above it the upper arm or thigh is sculpted against the body.
+// So each limb pivots at its elbow or knee, where it leaves the body; `hip` is that point and `foot` the tip,
+// both on the centre line of the free part (measured from slices of the mesh). phase, swing (rad), radius.
 const LIMBS = [
-  {hip: [0.37, -0.40, 0.14], foot: [0.38, -0.65, 0.11], ph: 0.0, amp: 0.70, r: 0.085},
-  {hip: [-0.21, -0.42, -0.22], foot: [-0.23, -0.63, -0.27], ph: Math.PI, amp: 0.70, r: 0.085},
-  {hip: [0.41, -0.46, -0.33], foot: [0.47, -0.75, -0.46], ph: Math.PI * 1.5, amp: 0.55, r: 0.095},
-  {hip: [0.03, -0.49, -0.53], foot: [0.08, -0.75, -0.60], ph: Math.PI * 0.5, amp: 0.55, r: 0.095}
+  {hip: [0.330, -0.44, 0.085], foot: [0.300, -0.66, 0.130], ph: 0.0, amp: 0.50, r: 0.075},
+  {hip: [-0.210, -0.47, -0.290], foot: [-0.220, -0.65, -0.230], ph: Math.PI, amp: 0.50, r: 0.075},
+  {hip: [0.420, -0.55, -0.350], foot: [0.470, -0.76, -0.460], ph: Math.PI * 1.5, amp: 0.42, r: 0.085},
+  {hip: [0.070, -0.56, -0.565], foot: [0.100, -0.76, -0.590], ph: Math.PI * 0.5, amp: 0.42, r: 0.085}
 ];
 const v3 = a => `vec3(${a.map(x => x.toFixed(4)).join(',')})`;
 
@@ -69,6 +72,7 @@ export function patchMaterial(mat, uniforms) {
         float skinVein = veins(vSkin) * (1.0 + 0.5 * skinPump);
         float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
         diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
+        diffuseColor.rgb *= mix(vec3(1.12, 0.93, 0.6), vec3(1.0), skinVessel * 0.85);    // warm flesh: more red and yellow, less pink (vessels keep their blue-green)
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
@@ -119,16 +123,18 @@ export function patchMaterial(mat, uniforms) {
         const vec3 NOSE = vec3(0.040, -0.170, 0.940);
         const vec3 HSIDE = vec3(0.970, 0.0, -0.242);
         vec3 rotAxis(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
+        // the elbow or knee is where the limb leaves the body: the skin there blends softly from still to moving,
+        // the whole width of the free limb moves together, and the wrist or ankle curls a little on the way forward
         void limb(inout vec3 p, inout vec3 n, vec3 hip, vec3 foot, float ph, float amp, float rad){
           vec3 seg = foot - hip; float L = length(seg); vec3 dir = seg / L;
           float t = dot(p - hip, dir) / L;
           float d = length(p - (hip + dir * clamp(t, 0.0, 1.0) * L));
-          float r = rad * mix(1.0, 2.0, smoothstep(0.55, 0.95, t));
-          float mask = (1.0 - smoothstep(r, r * 1.5, d)) * smoothstep(-0.05, 0.25, t);
+          float r = rad * mix(1.25, 2.2, smoothstep(0.5, 0.95, t));                 // wide enough for the fingers
+          float mask = (1.0 - smoothstep(r, r * 1.6, d)) * smoothstep(-0.25, 0.3, t);   // a long, soft joint
           if (mask <= 0.0) return;
           float ph2 = uStrokeT + ph;
-          float flex = uStroke * 0.45 * max(0.0, cos(ph2)) * mask * smoothstep(0.60, 0.75, t);
-          vec3 wrist = hip + seg * 0.70;
+          vec3 wrist = hip + seg * 0.72;
+          float flex = uStroke * 0.3 * max(0.0, cos(ph2)) * mask * smoothstep(0.6, 0.92, t);
           p = wrist + rotAxis(p - wrist, SIDE, flex); n = rotAxis(n, SIDE, flex);
           float ang = -uStroke * amp * sin(ph2) * mask;
           p = hip + rotAxis(p - hip, SIDE, ang); n = rotAxis(n, SIDE, ang);
