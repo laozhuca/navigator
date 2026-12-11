@@ -22,7 +22,7 @@ const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(
 const POOL = apple ? [1, 3, 9, 13, 18] : Array.from({length: CLIPS - 1}, (_, i) => i + 1);
 let native = false;          // set once see-through video is known to work here
 const name = (i) => `s${String(i).padStart(2, '0')}`;
-const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=2`;
+const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=3`;
 const clipUrl = (i) => native ? hevcUrl(name(i)) : `./servant/${name(i)}.mp4?v=3`;
 const voiceUrl = (k) => native ? hevcUrl(k) : `./servant/${k}.mp4?v=3`;
 const voices = {silence: null, speak: null};
@@ -225,8 +225,8 @@ function drawnScreen(el, mirrored, current) {
 // view is on top, and a blend is the new one fading in over the old. Players no longer used are let go.
 function nativeScreen(el, mirrored, current, inUse) {
   if (mirrored) el.style.transform = 'scaleX(-1)';
-  // the clips are stored at about twice her brightness (dark pictures keep more detail that way): darken back
-  el.style.filter = 'brightness(.48)';
+  // (no CSS filter here: on iPad a filter over the videos made Safari repaint every frame the slow way, and she
+  // could freeze on screen while her video played on; the clips come already at her final brightness)
   const place = (m) => {
     Object.assign(m.style, {position: 'absolute', top: '0', height: '100%', left: `${PAD_X / SPAN_X * 100}%`, width: `${100 / SPAN_X}%`, opacity: '0'});
     el.append(m);
@@ -427,7 +427,7 @@ function figure(id, mirrored, startAt) {
 (async () => {
   native = await seeThrough();
   document.documentElement.dataset.figures = native ? 'video' : 'drawn';
-  stillImage.src = native ? './servant/hevc/still.png?v=1' : './servant/still.jpg?v=1';
+  stillImage.src = native ? './servant/hevc/still.png?v=2' : './servant/still.jpg?v=1';
   figure('servant', false, 0);
   figure('servant-left', true, 2.5);   // starts half-way through the first clip, out of step with the other
   if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
