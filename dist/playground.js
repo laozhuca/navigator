@@ -3,7 +3,7 @@
 // moment), &gain=3 (exaggerate the swelling), &view=side, &zoom=1.5, &ui=0.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {makeUniforms, prepareCreature, MODEL_YAW} from './creature.js?v=1';
+import {makeUniforms, prepareCreature, MODEL_YAW} from './creature.js?v=2';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
@@ -64,7 +64,13 @@ new GLTFLoader().load('./creature.glb', gltf => {
   window.__pg.ready = true;
 }, null, e => { ui.status.textContent = 'could not load the model: ' + e.message; });
 
-window.__pg = {uniforms, ready: false, set(o) { if ('t' in o) { playing = false; t = o.t; } if ('gain' in o) ui.gain.value = o.gain; if ('view' in o) [yaw, pitch] = views[o.view]; if ('zoom' in o) dist = 6.5 / o.zoom; }};
+let lookY = 0.3;
+window.__pg = {uniforms, ready: false, set(o) {
+  if ('t' in o) { playing = false; t = o.t; } if ('gain' in o) ui.gain.value = o.gain; if ('view' in o) [yaw, pitch] = views[o.view]; if ('zoom' in o) dist = 6.5 / o.zoom;
+  // for testing the swim: paddle strength and stroke phase, and where the camera looks
+  if ('stroke' in o) uniforms.uStroke.value = o.stroke; if ('strokeT' in o) uniforms.uStrokeT.value = o.strokeT;
+  if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; if ('look' in o) lookY = o.look;
+}};
 
 let last = performance.now();
 renderer.setAnimationLoop(now => {
@@ -76,7 +82,7 @@ renderer.setAnimationLoop(now => {
   uniforms.uSwellGain.value = +ui.gain.value;
   for (const [l, k] of lights) l.intensity = k * +ui.light.value;
   camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist);
-  camera.position.y += 0.3;
-  camera.lookAt(0, 0.3, 0);
+  camera.position.y += lookY;
+  camera.lookAt(0, lookY, 0);
   renderer.render(scene, camera);
 });

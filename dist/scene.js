@@ -15,7 +15,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=1';
+import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=2';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.46;      // fog density: thicker than the swim test, as asked
