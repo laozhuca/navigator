@@ -186,15 +186,15 @@ export function createScene(canvas, onProgress = () => {}) {
           {   // vessels seen under the skin: the painted red ones (the most strongly red parts) turn blue-green
             vec3 sc = sqrt(diffuseColor.rgb);
             float redness = (sc.r - max(sc.g, sc.b)) / max(sc.r, 1e-3);
-            float vessel = smoothstep(0.36, 0.62, redness);
-            skinVessel = vessel;
-            // they pump: strongest over the brain, each beat filling them darker and fuller
+            // they pump: strongest over the brain, each beat swelling them wider, darker and fuller
             skinPump = pump(vSkin) * mix(0.3, 1.0, smoothstep(-0.05, 0.3, vSkin.y));
+            float vessel = smoothstep(0.36 - 0.12 * skinPump, 0.62 - 0.12 * skinPump, redness);
+            skinVessel = vessel;
             float vl = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-            vec3 blood = vl * vec3(0.5, 0.85, 1.15) * (1.0 - 0.35 * skinPump);
-            diffuseColor.rgb = mix(diffuseColor.rgb, blood, vessel * (0.8 + 0.15 * skinPump));   // seen through skin: muted, blue-green
+            vec3 blood = vl * vec3(0.5, 0.85, 1.15) * (1.0 - 0.6 * skinPump);
+            diffuseColor.rgb = mix(diffuseColor.rgb, blood, vessel * (0.8 + 0.2 * skinPump));   // seen through skin: muted, blue-green
           }
-          float skinVein = veins(vSkin) * (1.0 + 0.7 * skinPump);
+          float skinVein = veins(vSkin) * (1.0 + 1.2 * skinPump);
           float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
           diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
@@ -202,7 +202,7 @@ export function createScene(canvas, onProgress = () => {}) {
           {
             float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
             float fade = 1.0 - smoothstep(0.35, 1.2, fw);           // pores only where they are big enough to see
-            float hgt = (skinHeight(vSkin, fade) + skinVessel * (0.35 + 1.1 * skinPump)) * 0.0045;   // vessels stand up from the skin, swelling with each beat
+            float hgt = (skinHeight(vSkin, fade) + skinVessel * (0.35 + 1.5 * skinPump)) * 0.0045;   // vessels stand up from the skin, swelling with each beat
             vec3 pos = -vViewPosition, dpdx = dFdx(pos), dpdy = dFdy(pos);
             float hx = dFdx(hgt), hy = dFdy(hgt);
             vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
