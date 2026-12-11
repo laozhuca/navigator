@@ -72,6 +72,10 @@ if (gl) {
       float a = texture2D(clip, vec2(uv.x, .5 + uv.y * .5)).g;
       a = smoothstep(.06, .94, a);
       c *= vec3(1., .96, .9);   // the same warm light as the room
+      // she stands almost in darkness; one soft spotlight falls across her eyes
+      vec2 d = (uv - vec2(.54, .42)) / vec2(.19, .07);
+      float spot = exp(-1.4 * dot(d, d));
+      c *= .1 + 1.15 * spot;
       gl_FragColor = vec4(c * a, a);
     }`));
   gl.linkProgram(program);
