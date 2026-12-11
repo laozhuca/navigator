@@ -304,7 +304,7 @@ function figure(id, mirrored, startAt) {
   getClip(FIRST).then(() => {
     video.src = cache.get(FIRST) || clipUrl(FIRST);
     prepareNext();
-    video.addEventListener('loadeddata', () => { video.currentTime = startAt; screen.cut(); play(); }, {once: true});
+    video.addEventListener('loadeddata', () => { video.currentTime = startAt; screen.cut(); play(); handover(video); }, {once: true});
   });
 
   // when a clip ends, the prepared one takes over at once; if none is ready yet, the same clip plays again
@@ -319,6 +319,7 @@ function figure(id, mirrored, startAt) {
       if (video === next) { current = nextClip; playing.add(current); next = mine(); next.addEventListener('ended', onEnded); }
       video.currentTime = 0; play();
       if (blend) screen.blend(); else screen.cut();
+      handover(video);
       prepareNext();
       return;
     }
@@ -330,8 +331,23 @@ function figure(id, mirrored, startAt) {
     } else video.currentTime = 0;
     play();
     if (blend) screen.blend(); else screen.cut();
+    handover(video);
     prepareNext();
   };
+  // Waiting for a clip's 'ended' before starting the next left her still for about three frames at every
+  // change. Every clip ends on the pose the next begins with, so the next takes over one frame early,
+  // as soon as this one shows its second-to-last frame: its own first frame, that same pose, is already
+  // decoded and waiting. ('ended' is still there for browsers without frame callbacks.)
+  const FRAME = 1 / 24;
+  let watch = 0;                                       // only the latest watch counts
+  function handover(v, id = ++watch) {
+    if (!v.requestVideoFrameCallback) return;
+    v.requestVideoFrameCallback((now, frame) => {
+      if (id !== watch || v !== video || resting) return;   // no longer hers to watch
+      if (v !== voice && nextReady && v.duration && frame.mediaTime >= v.duration - 2.5 * FRAME) { onEnded({target: v}); return; }
+      handover(v, id);
+    });
+  }
   // a fresh idle player on the clip she was last showing (used if nothing else is ready after she speaks)
   function makeIdle() {
     const v = mine();
