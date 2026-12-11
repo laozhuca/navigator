@@ -28,7 +28,10 @@ const MODEL_BYTES = 13075324;   // creature.glb, unpacked
 export function createScene(canvas, onProgress = () => {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // iPhone and iPad: the murk is drawn at normal resolution, not the screen's double one;
+  // it is soft and blurry anyway, and that leaves the veiled figures time to play smoothly
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  renderer.setPixelRatio(apple ? 1 : Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -100,7 +103,6 @@ export function createScene(canvas, onProgress = () => {}) {
   })();
   // same density of specks as the swim test: 5000 in a 16 x 8 x 16 block
   // (far fewer on iPhone and iPad, as are the silt clouds below, to spare their battery and keep them smooth)
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const N = apple ? 100 : 5000, pp = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 16; pp[i * 3 + 1] = (Math.random() - .5) * 8; pp[i * 3 + 2] = 4 - Math.random() * 16; }
   const pg = new THREE.BufferGeometry();
@@ -170,6 +172,7 @@ export function createScene(canvas, onProgress = () => {}) {
   const ready = new Promise((resolve, reject) => {
     new GLTFLoader().load(new URL('./creature.glb', import.meta.url).href, gltf => {
       prepareCreature(gltf.scene, uniforms);
+      gltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
       for (let i = 0; i < 2; i++) {
         const l = new THREE.PointLight(0x2f8cff, 0, 0.9, 2);
         gltf.scene.add(l); eyeLights.push(l);
@@ -209,6 +212,9 @@ export function createScene(canvas, onProgress = () => {}) {
   const look = new THREE.Quaternion(), m4 = new THREE.Matrix4(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
   let speed = 0;
   let radius = 1.5;   // its reach from its centre, measured once it has loaded
+  // its meshes: not drawn at all while it is out of sight (its eye lights stay,
+  // so the lighting, and with it the shaders, never change when it comes back)
+  const meshes = [];
   function wanderPoint() {
     return goal.set((Math.random() - .5) * 10, (Math.random() - .5) * 2.4, -10 - Math.random() * 5);
   }
@@ -377,6 +383,8 @@ export function createScene(canvas, onProgress = () => {}) {
       s.position.set(CLOSE.x + Math.cos(a) * u.r, CLOSE.y + u.y + Math.sin(t * 0.15 + u.ph) * 0.3, CLOSE.z + Math.sin(a) * u.r);
     }
 
+    const seen = !unseen();
+    for (const m of meshes) m.visible = seen;
     composer.render();
     requestAnimationFrame(frame);
   }
