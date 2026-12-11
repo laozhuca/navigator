@@ -21,6 +21,8 @@ const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(
 // iPhone and iPad keep to five clips (a mix of still and lively ones), all held in memory once fetched
 const POOL = apple ? [1, 3, 9, 13, 18] : Array.from({length: CLIPS - 1}, (_, i) => i + 1);
 let native = false;          // set once see-through video is known to work here
+let reelUrl = null;          // see-through only: the five clips joined into one looping video (servant/hevc/reel.mp4)
+const REEL_CLIP = 5;         // seconds each clip takes in the reel; each starts on the neutral pose
 const name = (i) => `s${String(i).padStart(2, '0')}`;
 const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=3`;
 const clipUrl = (i) => native ? hevcUrl(name(i)) : `./servant/${name(i)}.mp4?v=3`;
@@ -79,7 +81,7 @@ const makeVideo = () => {
 // the corner must come out clear and her body solid (where the transparency is dropped, the corner is black).
 async function seeThrough() {
   if (!apple || !makeVideo().canPlayType('video/mp4; codecs="hvc1"')) return false;
-  const url = await fetchUrl(hevcUrl(name(FIRST)));
+  const url = await fetchUrl(hevcUrl('reel'));
   if (!url) return false;
   const v = makeVideo();
   const ok = await new Promise((resolve) => {
@@ -104,7 +106,7 @@ async function seeThrough() {
     v.src = url; v.load();
   });
   v.removeAttribute('src'); v.load();
-  if (ok) cache.set(FIRST, url); else URL.revokeObjectURL(url);
+  if (ok) reelUrl = url; else URL.revokeObjectURL(url);
   return ok;
 }
 
@@ -423,13 +425,111 @@ function figure(id, mirrored, startAt) {
   document.addEventListener('visibilitychange', check);
 }
 
+// ---------- see-through video (iPhone, iPad): one looping video per figure ----------
+// Safari stopped drawing her for seconds at a time when a second see-through video was loaded and started
+// behind the one in view, to have the next clip ready (her video's time ran on, but no new frames reached the
+// screen). So here each figure plays one video, the reel: the five clips joined, looping, with nothing
+// loading behind it. Only her spoken line is a second video, and the reel pauses while she says it.
+function reelFigure(id, mirrored, startAt) {
+  const el = document.createElement('div');
+  el.id = id; el.className = 'servant';
+  el.setAttribute('aria-hidden', 'true');
+  if (mirrored) el.style.transform = 'scaleX(-1)';
+  document.body.append(el);
+  const place = (m, z, shown) => {
+    Object.assign(m.style, {position: 'absolute', top: '0', height: '100%', left: `${PAD_X / SPAN_X * 100}%`, width: `${100 / SPAN_X}%`,
+      zIndex: String(z), opacity: shown ? '1' : '0', transition: `opacity ${FADE}ms linear`});
+    el.append(m);
+  };
+  const reel = makeVideo(), voice = makeVideo(), still = stillImage.cloneNode();
+  reel.loop = true;
+  place(reel, 1, true); place(still, 2, false); place(voice, 3, false);
+  const show = (m, on) => { m.style.opacity = on ? '1' : '0'; };
+  let resting = false;
+  const play = () => { if (!resting && !speaking) reel.play().catch(() => {}); };
+  // the start of her next clip: the neutral pose, where she can pick up after speaking or resting
+  const nextStart = () => (Math.floor(reel.currentTime / REEL_CLIP) + 1) * REEL_CLIP % (reel.duration || 25);
+  // carry on from the start of her next clip, then `then` (once the reel is there, so nothing blinks)
+  function resume(then) {
+    reel.addEventListener('seeked', () => { play(); then(); }, {once: true});
+    reel.currentTime = nextStart();
+  }
+  reel.addEventListener('loadeddata', () => {
+    reel.currentTime = startAt;
+    play();
+    el.classList.add('shown');
+  }, {once: true});
+  reel.src = reelUrl;
+
+  let finish = null;   // what is left to do when the current line is over
+  function say(line, after, doneAt = Infinity) {
+    const url = voices[line];
+    if (!url) return false;
+    speaking = true;
+    let said = false;
+    const spoken = () => { if (!said) { said = true; after(); } };
+    const tick = () => { if (voice.currentTime >= doneAt) spoken(); };
+    finish = () => {
+      finish = null;
+      voice.removeEventListener('timeupdate', tick);
+      spoken();
+      speaking = false;
+      voice.muted = true;
+      resume(() => { show(voice, false); setTimeout(() => voice.pause(), FADE); });
+    };
+    voice.addEventListener('timeupdate', tick);
+    voice.addEventListener('ended', () => finish && finish(), {once: true});
+    voice.src = url; voice.muted = false; voice.currentTime = 0;
+    voice.play().catch(() => {});
+    show(voice, true);
+    setTimeout(() => { if (speaking) reel.pause(); }, FADE);
+    return true;
+  }
+
+  // While the page is in the background she settles into her neutral pose, and carries on from it after.
+  function rest() {
+    if (resting) return;
+    if (finish) finish();             // a line cut short still does what it was for
+    if (!still.complete || !still.naturalWidth) return;
+    resting = true;
+    show(still, true);
+    setTimeout(() => { if (resting) reel.pause(); }, FADE);
+  }
+  function wake() {
+    if (!resting) return;
+    resting = false;
+    resume(() => show(still, false));
+  }
+  const check = () => (document.hidden || !document.hasFocus() ? rest() : (wake(), play()));
+  addEventListener('blur', check);
+  addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+  // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch, and keep asking
+  for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
+  setInterval(() => { if (reel.paused && reel.src) play(); }, 1000);
+
+  function hit(x, y) {
+    const r = el.getBoundingClientRect();
+    let fx = ((x - r.left) / r.width) * SPAN_X - PAD_X, fy = (y - r.top) / r.height;
+    if (mirrored) fx = 1 - fx;
+    if (fy < 0.03 || fy > 1) return false;
+    return Math.abs(fx - 0.54) < 0.14 + 0.36 * fy;
+  }
+  figures.push({el, mirrored, hit, say, holds: () => []});
+}
+
 // ---------- start: see-through video where it works, else drawn ----------
 (async () => {
   native = await seeThrough();
   document.documentElement.dataset.figures = native ? 'video' : 'drawn';
   stillImage.src = native ? './servant/hevc/still.png?v=2' : './servant/still.jpg?v=1';
-  figure('servant', false, 0);
-  figure('servant-left', true, 2.5);   // starts half-way through the first clip, out of step with the other
+  if (native) {
+    reelFigure('servant', false, 0);
+    reelFigure('servant-left', true, 2 * REEL_CLIP + 2.5);   // two clips and a half ahead, out of step with the other
+  } else {
+    figure('servant', false, 0);
+    figure('servant-left', true, 2.5);   // starts half-way through the first clip, out of step with the other
+  }
   if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
   else addEventListener('load', () => setTimeout(fetchVoices, 1500), {once: true});
 })();
