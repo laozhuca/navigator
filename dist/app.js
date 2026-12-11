@@ -21,12 +21,10 @@ function setBusy(active) {
 }
 
 // ---------- the water and the creature ----------
-// The number is shown as it is (fading in with the line); it only turns to sand when loading ends.
 function showProgress(share) {
   const percent = Math.round(share * 100);
   progress.style.setProperty('--loaded', share);
   progress.setAttribute('aria-valuenow', percent);
-  progress.lastChild.textContent = percent + '%';
   progress.classList.toggle('full', percent >= 100);
 }
 const water = createScene(document.querySelector('#water'), showProgress);
@@ -35,7 +33,6 @@ water.ready.then(() => doneLoading(), error => doneLoading('The water is too dar
 function doneLoading(error) {
   if (!loading) return;
   loading = false;
-  sand.scatter([progress.lastChild], {sweep: 0.3});
   document.documentElement.classList.remove('loading');
   if (error) showAnswer(error);
   positionCursor();
