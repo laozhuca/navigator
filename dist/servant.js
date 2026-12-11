@@ -7,11 +7,20 @@
 // she has), so she never stalls mid-clip. Only the clips in use or next up are kept in memory, plus the two
 // spoken lines, so a click is answered at once.
 // They also keep the sound: click either one and she says "silence" (sound off) or "you may speak" (sound on).
+//
+// On iPhone and iPad they are not drawn by the page at all: the clips come ready cut out and lit (HEVC
+// video with transparency, in servant/hevc/) and Safari plays them itself, so they keep a steady 30 frames
+// a second however busy the water behind them is. The page first checks that the transparency really
+// works there; if it does not, they are drawn as everywhere else.
 import {muted, setMuted} from './sound.js?v=6';
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
-const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
-const VOICE = {silence: './servant/silence.mp4?v=2', speak: './servant/speak.mp4?v=2'};
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let native = false;          // set once see-through video is known to work here
+const name = (i) => `s${String(i).padStart(2, '0')}`;
+const hevcUrl = (n) => `./servant/hevc/${n}.mp4?v=1`;
+const clipUrl = (i) => native ? hevcUrl(name(i)) : `./servant/${name(i)}.mp4?v=2`;
+const voiceUrl = (k) => native ? hevcUrl(k) : `./servant/${k}.mp4?v=2`;
 const voices = {silence: null, speak: null};
 async function fetchUrl(url) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -42,15 +51,12 @@ function trim() {
     cache.delete(i); URL.revokeObjectURL(url);
   }
 }
-const firstClip = getClip(0);
 // the spoken lines are small and wanted at once when clicked: fetch them as soon as the page has loaded
-const fetchVoices = async () => { for (const k of ['silence', 'speak']) voices[k] = voices[k] || await fetchUrl(VOICE[k]); };
-if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
-else addEventListener('load', () => setTimeout(fetchVoices, 1500), {once: true});
+const fetchVoices = async () => { for (const k of ['silence', 'speak']) voices[k] = voices[k] || await fetchUrl(voiceUrl(k)); };
 
-// the neutral pose every clip starts and ends on, shown while the page is in the background
+// the neutral pose every clip starts and ends on, shown while the page is in the background:
+// stacked colour and cut-out like the clips, or for see-through video a picture already cut out and lit
 const stillImage = new Image();
-stillImage.src = './servant/still.jpg?v=1';
 
 const playing = new Set();    // clips either figure is showing now, so they don't mirror each other
 function pick(current) {
@@ -67,48 +73,53 @@ const makeVideo = () => {
   return v;
 };
 
-// The canvas is a little wider than she is (15% spare on each side); x and y here are in her own frame, 0..1.
+// Does see-through video work here? Its first clip is decoded and a frame drawn at a quarter size:
+// the corner must come out clear and her body solid (where the transparency is dropped, the corner is black).
+async function seeThrough() {
+  if (!apple || !makeVideo().canPlayType('video/mp4; codecs="hvc1"')) return false;
+  const url = await fetchUrl(hevcUrl('s00'));
+  if (!url) return false;
+  const v = makeVideo();
+  const ok = await new Promise((resolve) => {
+    const give = setTimeout(() => resolve(false), 6000);
+    const done = (r) => { clearTimeout(give); resolve(r); };
+    v.addEventListener('loadeddata', () => {
+      v.play().then(() => v.pause()).catch(() => {}).finally(() => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 116; c.height = 122;
+          const g = c.getContext('2d', {willReadFrequently: true});
+          g.drawImage(v, 0, 0, c.width, c.height);
+          const corner = g.getImageData(0, 0, 8, 8).data, body = g.getImageData(56, 92, 6, 6).data;
+          let clear = 0, solid = 0;
+          for (let i = 3; i < corner.length; i += 4) clear = Math.max(clear, corner[i]);
+          for (let i = 3; i < body.length; i += 4) solid = Math.max(solid, body[i]);
+          done(clear < 24 && solid > 200);
+        } catch (e) { done(false); }
+      });
+    }, {once: true});
+    v.addEventListener('error', () => done(false), {once: true});
+    v.src = url; v.load();
+  });
+  v.removeAttribute('src'); v.load();
+  if (ok) cache.set(0, url); else URL.revokeObjectURL(url);
+  return ok;
+}
+
+// The figure is a little wider than she is (15% spare on each side); x and y here are in her own frame, 0..1.
 const SPAN_X = 1.3, PAD_X = 0.15;
+const FADE = 300;             // ms a blend between two clips (or into her resting pose) takes
 let speaking = false;
 
-function figure(id, mirrored, startAt) {
-  const canvas = document.createElement('canvas');
-  canvas.id = id; canvas.className = 'servant';
-  canvas.setAttribute('aria-hidden', 'true');
-  document.body.append(canvas);
-  let current = 0;
-  let video = makeVideo(), next = makeVideo();
-  const voice = makeVideo();
-  let nextClip = -1, nextReady = false;
-  // fetch the next clip whole, load it into the waiting player and decode its first frame, so the switch is instant
-  async function prepareNext() {
-    nextClip = pick(current); nextReady = false;
-    const v = next, clip = nextClip;
-    const url = await getClip(clip);
-    if (v !== next || clip !== nextClip) return;   // superseded while it downloaded
-    if (!url) { nextClip = -1; return; }            // could not fetch it: she repeats hers and tries again next time
-    v.src = url; v.load();
-    v.addEventListener('loadeddata', () => {
-      if (v !== next || clip !== nextClip) return;
-      // Safari decodes nothing until a video has played: play for an instant, then hold the first frame
-      v.play().then(() => { v.pause(); v.currentTime = 0; }).catch(() => {}).finally(() => { if (v === next) nextReady = true; });
-    }, {once: true});
-  }
+// ---------- two ways of putting her on the page ----------
+// Both are told the same few things: `cut` (the player in view changed: show it, no blend), `blend`
+// (blend from what is shown into the player in view, from its first frame), `rest` (blend into the
+// still pose) and `wake` (leave the still pose: the next clip is then blended in).
 
-  const self = {canvas, mirrored, hit, say, holds: () => [current, nextClip]};
-  figures.push(self);
-
-  // is the point (in page pixels) on her? a cone from the top of her hood down to her shoulders
-  function hit(x, y) {
-    const r = canvas.getBoundingClientRect();
-    let fx = ((x - r.left) / r.width) * SPAN_X - PAD_X, fy = (y - r.top) / r.height;
-    if (mirrored) fx = 1 - fx;
-    if (fy < 0.03 || fy > 1) return false;
-    return Math.abs(fx - 0.54) < 0.14 + 0.36 * fy;
-  }
-
-  const gl = canvas.getContext('webgl', {premultipliedAlpha: true, alpha: true});
-  if (!gl) return;
+// Drawn: one canvas; a WebGL pass joins colour and cut-out, lights her, and blends between clips.
+function drawnScreen(el, mirrored, current) {
+  const gl = el.getContext('webgl', {premultipliedAlpha: true, alpha: true});
+  if (!gl) return null;
   const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
   const program = gl.createProgram();
   gl.attachShader(program, shader(gl.VERTEX_SHADER,
@@ -121,6 +132,7 @@ function figure(id, mirrored, startAt) {
       vec3 c = texture2D(t, vec2(clamp(f.x, 0., 1.), f.y * .5)).rgb;
       c *= vec3(1., .96, .9);   // the same warm light as the room
       // she stands almost in darkness, in one big, soft, dim pool of light over her body
+      // (the same light is baked into the see-through clips in servant/hevc/)
       vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
       float body = exp(-1.2 * dot(b, b));
       c *= .1 + .38 * body;
@@ -152,7 +164,7 @@ function figure(id, mirrored, startAt) {
   // video frames go into frontTex (alternating between two); prevTex is what a blend starts from
   const texA = texture(), texB = texture(), stillTex = texture();
   let frontTex = texA, prevTex = texB;
-  let still = false, stillReady = false, needsDraw = false;
+  let still = false, stillReady = false, needsDraw = false, started = false;
   const loadStill = () => {
     gl.bindTexture(gl.TEXTURE_2D, stillTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, stillImage);
@@ -160,20 +172,21 @@ function figure(id, mirrored, startAt) {
   };
   if (stillImage.complete && stillImage.naturalWidth) loadStill(); else stillImage.addEventListener('load', loadStill, {once: true});
   let fadeStart = -1;
-  const FADE = 300;
+  const keep = () => { prevTex = frontTex; frontTex = frontTex === texA ? texB : texA; };   // hold what is shown, to blend from
 
   let shownClip = null, shownTime = -1;
   const size = () => {
-    const dpr = Math.min(devicePixelRatio || 1, 2), box = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.round(box.width * dpr));
-    canvas.height = Math.max(1, Math.round(box.height * dpr));
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    const dpr = Math.min(devicePixelRatio || 1, 2), box = el.getBoundingClientRect();
+    el.width = Math.max(1, Math.round(box.width * dpr));
+    el.height = Math.max(1, Math.round(box.height * dpr));
+    gl.viewport(0, 0, el.width, el.height);
     shownClip = null; needsDraw = true;   // resizing clears the canvas: draw the current frame again
   };
-  new ResizeObserver(size).observe(canvas);
+  new ResizeObserver(size).observe(el);
 
   // one steady loop; a frame is uploaded only when the playing clip has moved on, or while blending
   const draw = () => {
+    const video = current();
     const fading = fadeStart !== -1;
     const moved = !still && video.readyState >= 2 && (video !== shownClip || video.currentTime !== shownTime);
     if (still ? fading || needsDraw : video.readyState >= 2 && (fading || moved || needsDraw)) {
@@ -192,26 +205,120 @@ function figure(id, mirrored, startAt) {
       gl.uniform1f(fadeAt, fade);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      canvas.classList.add('shown');
+      el.classList.add('shown');
     }
     requestAnimationFrame(draw);
   };
-  firstClip.then(() => {
+  let woke = false;
+  return {
+    adopt() {},
+    cut() { if (!started) { started = true; size(); draw(); } },
+    blend() { if (woke) woke = false; else keep(); fadeStart = -2; },
+    rest() { if (!stillReady) return false; keep(); still = true; fadeStart = performance.now(); return true; },
+    wake() { still = false; prevTex = stillTex; woke = true; },   // the blend that follows starts from the still
+  };
+}
+
+// Played natively: a box holding her players (and the still picture), one above another; the one in
+// view is on top, and a blend is the new one fading in over the old. Players no longer used are let go.
+function nativeScreen(el, mirrored, current, inUse) {
+  if (mirrored) el.style.transform = 'scaleX(-1)';
+  // the clips are stored at about twice her brightness (dark pictures keep more detail that way): darken back
+  el.style.filter = 'brightness(.48)';
+  const place = (m) => {
+    Object.assign(m.style, {position: 'absolute', top: '0', height: '100%', left: `${PAD_X / SPAN_X * 100}%`, width: `${100 / SPAN_X}%`, opacity: '0'});
+    el.append(m);
+  };
+  const still = stillImage.cloneNode();
+  place(still);
+  let top = null, layer = 0;
+  function show(m, fade) {
+    if (m === top) return;
+    const prev = top;
+    top = m;
+    m.style.zIndex = String(++layer);
+    m.style.transition = 'none';
+    m.style.opacity = fade && prev ? '0' : '1';
+    if (fade && prev) { void m.offsetWidth; m.style.transition = `opacity ${FADE}ms linear`; m.style.opacity = '1'; }
+    setTimeout(() => {
+      if (top !== m) return;
+      for (const c of [...el.children]) {
+        if (c === m) continue;
+        c.style.opacity = '0';
+        if (c !== still && !inUse().includes(c)) { c.removeAttribute('src'); c.load(); c.remove(); }
+      }
+    }, fade && prev ? FADE + 50 : 0);
+    el.classList.add('shown');
+  }
+  return {
+    adopt: place,
+    cut() { show(current(), false); },
+    blend() { show(current(), true); },
+    rest() { if (!still.complete || !still.naturalWidth) return false; show(still, true); return true; },
+    wake() {},
+  };
+}
+
+function figure(id, mirrored, startAt) {
+  const el = document.createElement(native ? 'div' : 'canvas');
+  el.id = id; el.className = 'servant';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.append(el);
+  let current = 0;
+  let video, next, voice;
+  const screen = native ? nativeScreen(el, mirrored, () => video, () => [video, next, voice])
+    : drawnScreen(el, mirrored, () => video);
+  if (!screen) return;
+  const mine = () => { const v = makeVideo(); screen.adopt(v); return v; };
+  video = mine(); next = mine(); voice = mine();
+  let resting = false;
+
+  let nextClip = -1, nextReady = false;
+  // fetch the next clip whole, load it into the waiting player and decode its first frame, so the switch is instant
+  async function prepareNext() {
+    nextClip = pick(current); nextReady = false;
+    const v = next, clip = nextClip;
+    const url = await getClip(clip);
+    if (v !== next || clip !== nextClip) return;   // superseded while it downloaded
+    if (!url) { nextClip = -1; return; }            // could not fetch it: she repeats hers and tries again next time
+    v.src = url; v.load();
+    v.addEventListener('loadeddata', () => {
+      if (v !== next || clip !== nextClip) return;
+      // Safari decodes nothing until a video has played: play for an instant, then hold the first frame
+      v.play().then(() => { v.pause(); v.currentTime = 0; }).catch(() => {}).finally(() => { if (v === next) nextReady = true; });
+    }, {once: true});
+  }
+
+  const self = {el, mirrored, hit, say, holds: () => [current, nextClip]};
+  figures.push(self);
+
+  // is the point (in page pixels) on her? a cone from the top of her hood down to her shoulders
+  function hit(x, y) {
+    const r = el.getBoundingClientRect();
+    let fx = ((x - r.left) / r.width) * SPAN_X - PAD_X, fy = (y - r.top) / r.height;
+    if (mirrored) fx = 1 - fx;
+    if (fy < 0.03 || fy > 1) return false;
+    return Math.abs(fx - 0.54) < 0.14 + 0.36 * fy;
+  }
+
+  getClip(0).then(() => {
     video.src = cache.get(0) || clipUrl(0);
     prepareNext();
-    video.addEventListener('loadeddata', () => { video.currentTime = startAt; size(); draw(); play(); }, {once: true});
+    video.addEventListener('loadeddata', () => { video.currentTime = startAt; screen.cut(); play(); }, {once: true});
   });
 
   // when a clip ends, the prepared one takes over at once; if none is ready yet, the same clip plays again
-  const onEnded = (e) => {
+  // (`blend`: blend into it rather than cut to it, as when she wakes from resting)
+  const onEnded = (e, blend = false) => {
     if (e.target !== video) return;
     if (video === voice) {                   // she has finished speaking: back to her idle clips
       voice.muted = true; voice.pause();
       if (self.afterSpeech) { self.afterSpeech(); self.afterSpeech = null; }
       speaking = false;
       video = nextReady ? next : makeIdle();
-      if (video === next) { current = nextClip; playing.add(current); next = makeVideo(); next.addEventListener('ended', onEnded); }
+      if (video === next) { current = nextClip; playing.add(current); next = mine(); next.addEventListener('ended', onEnded); }
       video.currentTime = 0; play();
+      if (blend) screen.blend(); else screen.cut();
       prepareNext();
       return;
     }
@@ -222,11 +329,12 @@ function figure(id, mirrored, startAt) {
       next = done;
     } else video.currentTime = 0;
     play();
+    if (blend) screen.blend(); else screen.cut();
     prepareNext();
   };
   // a fresh idle player on the clip she was last showing (used if nothing else is ready after she speaks)
   function makeIdle() {
-    const v = makeVideo();
+    const v = mine();
     const url = cache.get(current);
     v.src = typeof url === 'string' ? url : clipUrl(current);
     v.addEventListener('ended', onEnded);
@@ -253,20 +361,18 @@ function figure(id, mirrored, startAt) {
       self.afterSpeech(); self.afterSpeech = null;
     };
     voice.addEventListener('timeupdate', watch);
-    // keep the frame she is showing, and blend from it
-    prevTex = frontTex; frontTex = frontTex === texA ? texB : texA;
-    fadeStart = -2;
     video = voice;
     old.pause();
     if (old !== next) { playing.delete(current); }
     play();
+    screen.blend();
     return true;
   }
 
   // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
   let lastTime = -1, stuckFor = 0;
   setInterval(() => {
-    if (still || document.hidden || !video.src) return;
+    if (resting || document.hidden || !video.src) return;
     if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
     stuckFor++;
     if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
@@ -275,24 +381,23 @@ function figure(id, mirrored, startAt) {
   }, 500);
 
   // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
-  function play() { if (!still) video.play().catch(() => {}); }
+  function play() { if (!resting) video.play().catch(() => {}); }
   for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
 
   // While the page is in the background the browser slows it down and she would freeze mid-gesture:
   // instead she settles into her neutral pose, and when the page is back she carries on from it.
   function rest() {
-    if (still || !stillReady) return;
+    if (resting) return;
     if (video === voice) onEnded({target: voice});   // a line cut short still does what it was for
-    still = true;
+    if (!screen.rest()) return;
+    resting = true;
     video.pause();
-    prevTex = frontTex; frontTex = frontTex === texA ? texB : texA;
-    fadeStart = performance.now();
   }
   function wake() {
-    if (!still) return;
-    still = false;
-    prevTex = stillTex; fadeStart = -2;
-    onEnded({target: video});   // a new clip from its start, which is the same neutral pose
+    if (!resting) return;
+    resting = false;
+    screen.wake();
+    onEnded({target: video}, true);   // a new clip from its start, which is the same neutral pose
   }
   const check = () => (document.hidden || !document.hasFocus() ? rest() : (wake(), play()));
   addEventListener('blur', check);
@@ -300,8 +405,16 @@ function figure(id, mirrored, startAt) {
   document.addEventListener('visibilitychange', check);
 }
 
-figure('servant', false, 0);
-figure('servant-left', true, 4);   // starts mid-way through the blinking clip, out of step with the other
+// ---------- start: see-through video where it works, else drawn ----------
+(async () => {
+  native = await seeThrough();
+  document.documentElement.dataset.figures = native ? 'video' : 'drawn';
+  stillImage.src = native ? './servant/hevc/still.png?v=1' : './servant/still.jpg?v=1';
+  figure('servant', false, 0);
+  figure('servant-left', true, 4);   // starts mid-way through the blinking clip, out of step with the other
+  if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
+  else addEventListener('load', () => setTimeout(fetchVoices, 1500), {once: true});
+})();
 
 // ---------- clicking a figure toggles the sound ----------
 // The figures sit under the page's text layer, so the page listens for clicks and checks whether one landed on her.
