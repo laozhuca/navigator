@@ -130,9 +130,11 @@ export function createScene(canvas, onProgress = () => {}) {
   scene.add(specks);
   const clouds = [];
   // As in the swim test: the clouds drift slowly round the place where the creature is seen.
-  for (let i = 0; i < 60; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.16 + Math.random() * 0.18, depthWrite: false}));
-    s.scale.setScalar(1.5 + Math.random() * 3);
+  // Each cloud is drawn over every pixel it covers, so many large ones cost far more
+  // than anything else in the water: fewer, a little smaller and a little denser.
+  for (let i = 0; i < 20; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.28 + Math.random() * 0.3, depthWrite: false}));
+    s.scale.setScalar(1.5 + Math.random() * 2.5);
     s.userData = {a: Math.random() * Math.PI * 2, r: 0.5 + Math.random() * 4.5, y: (Math.random() - 0.5) * 3, w: 0.01 + Math.random() * 0.03, ph: Math.random() * 6};
     scene.add(s); clouds.push(s);
   }
