@@ -28,10 +28,12 @@ const MODEL_BYTES = 13075324;   // creature.glb, unpacked
 export function createScene(canvas, onProgress = () => {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
-  // iPhone and iPad: the murk is drawn at normal resolution, not the screen's double one;
-  // it is soft and blurry anyway, and that leaves the veiled figures time to play smoothly
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  renderer.setPixelRatio(apple ? 1 : Math.min(devicePixelRatio, 2));
+  // The murk is soft and blurry anyway, so on iPhone and iPad it is drawn at lower
+  // resolution, leaving the veiled figures time to play smoothly: on iPhone at normal
+  // resolution (half the screen's own), on iPad at a quarter of the screen's own.
+  const ipad = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const apple = ipad || /iPhone|iPod/.test(navigator.userAgent);
+  renderer.setPixelRatio(ipad ? devicePixelRatio / 4 : apple ? 1 : Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
