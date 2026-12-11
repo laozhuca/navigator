@@ -112,6 +112,9 @@ async function seeThrough() {
 
 // The figure is a little wider than she is (15% spare on each side); x and y here are in her own frame, 0..1.
 const SPAN_X = 1.3, PAD_X = 0.15;
+// Between clips she often stands still in her neutral pose for a while before moving again:
+// 7 times in 10, for 2 to 7 seconds
+const holdFor = () => (Math.random() < 0.7 ? 2000 + Math.random() * 5000 : 0);
 const FADE = 300;             // ms a blend between two clips (or into her resting pose) takes
 let speaking = false;
 
@@ -276,6 +279,7 @@ function figure(id, mirrored, startAt) {
   const mine = () => { const v = makeVideo(); screen.adopt(v); return v; };
   video = mine(); next = mine(); voice = mine();
   let resting = false;
+  let holdNext = 0, holding = 0;   // ms to hold still once this clip ends; the timer while she holds
 
   let nextClip = -1, nextReady = false;
   // fetch the next clip whole, load it into the waiting player and decode its first frame, so the switch is instant
@@ -315,6 +319,13 @@ function figure(id, mirrored, startAt) {
   // (`blend`: blend into it rather than cut to it, as when she wakes from resting)
   const onEnded = (e, blend = false) => {
     if (e.target !== video) return;
+    if (video !== voice && !blend && !e.held && holdNext > 0 && !resting) {   // stand still a while first
+      const ms = holdNext; holdNext = 0;
+      video.pause();
+      holding = setTimeout(() => { holding = 0; onEnded({target: video, held: true}); }, ms);
+      return;
+    }
+    holdNext = holdFor();
     if (video === voice) {                   // she has finished speaking: back to her idle clips
       voice.muted = true; voice.pause();
       if (self.afterSpeech) { self.afterSpeech(); self.afterSpeech = null; }
@@ -348,7 +359,8 @@ function figure(id, mirrored, startAt) {
     if (!v.requestVideoFrameCallback) return;
     v.requestVideoFrameCallback((now, frame) => {
       if (id !== watch || v !== video || resting) return;   // no longer hers to watch
-      if (v !== voice && nextReady && v.duration && frame.mediaTime >= v.duration - 2.5 * FRAME) { onEnded({target: v}); return; }
+      // (not when she is to hold still after this clip: then it plays to its very last frame, the neutral pose)
+      if (v !== voice && !holdNext && nextReady && v.duration && frame.mediaTime >= v.duration - 2.5 * FRAME) { onEnded({target: v}); return; }
       handover(v, id);
     });
   }
@@ -382,6 +394,7 @@ function figure(id, mirrored, startAt) {
     };
     voice.addEventListener('timeupdate', watch);
     video = voice;
+    stopHolding();
     old.pause();
     if (old !== next) { playing.delete(current); }
     play();
@@ -392,7 +405,7 @@ function figure(id, mirrored, startAt) {
   // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
   let lastTime = -1, stuckFor = 0;
   setInterval(() => {
-    if (resting || document.hidden || !video.src) return;
+    if (resting || holding || document.hidden || !video.src) return;
     if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
     stuckFor++;
     if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
@@ -401,12 +414,14 @@ function figure(id, mirrored, startAt) {
   }, 500);
 
   // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
-  function play() { if (!resting) video.play().catch(() => {}); }
+  function play() { if (!resting && !holding) video.play().catch(() => {}); }
+  const stopHolding = () => { clearTimeout(holding); holding = 0; };
   for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
 
   // While the page is in the background the browser slows it down and she would freeze mid-gesture:
   // instead she settles into her neutral pose, and when the page is back she carries on from it.
   function rest() {
+    stopHolding();
     if (resting) return;
     if (video === voice) onEnded({target: voice});   // a line cut short still does what it was for
     if (!screen.rest()) return;
@@ -445,8 +460,25 @@ function reelFigure(id, mirrored, startAt) {
   reel.loop = true;
   place(reel, 1, true); place(still, 2, false); place(voice, 3, false);
   const show = (m, on) => { m.style.opacity = on ? '1' : '0'; };
-  let resting = false;
-  const play = () => { if (!resting && !speaking) reel.play().catch(() => {}); };
+  let resting = false, holding = 0;
+  const play = () => { if (!resting && !speaking && !holding) reel.play().catch(() => {}); };
+  const stopHolding = () => { clearTimeout(holding); holding = 0; };
+  // as each clip in the reel begins (on the neutral pose), she may stand still there a while
+  let clipNow = -1;
+  const watchClips = () => reel.requestVideoFrameCallback((now, frame) => {
+    const k = Math.floor((frame.mediaTime + 0.01) / REEL_CLIP);
+    if (k !== clipNow && clipNow !== -1 && !resting && !speaking && !holding && !reel.paused) {
+      const ms = holdFor();
+      if (ms) {
+        reel.pause();
+        reel.currentTime = k * REEL_CLIP % (reel.duration || 25);   // exactly on the pose
+        holding = setTimeout(() => { holding = 0; play(); }, ms);
+      }
+    }
+    clipNow = k;
+    watchClips();
+  });
+  if (reel.requestVideoFrameCallback) watchClips();
   // the start of her next clip: the neutral pose, where she can pick up after speaking or resting
   const nextStart = () => (Math.floor(reel.currentTime / REEL_CLIP) + 1) * REEL_CLIP % (reel.duration || 25);
   // carry on from the start of her next clip, then `then` (once the reel is there, so nothing blinks)
@@ -466,6 +498,7 @@ function reelFigure(id, mirrored, startAt) {
     const url = voices[line];
     if (!url) return false;
     speaking = true;
+    stopHolding();
     let said = false;
     const spoken = () => { if (!said) { said = true; after(); } };
     const tick = () => { if (voice.currentTime >= doneAt) spoken(); };
@@ -489,6 +522,7 @@ function reelFigure(id, mirrored, startAt) {
   // While the page is in the background she settles into her neutral pose, and carries on from it after.
   function rest() {
     if (resting) return;
+    stopHolding();
     if (finish) finish();             // a line cut short still does what it was for
     if (!still.complete || !still.naturalWidth) return;
     resting = true;

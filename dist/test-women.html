@@ -66,6 +66,7 @@
           let key, why = '';
           if (!m) key = 'nothing';
           else if (m.tagName === 'IMG') key = 'still pose';
+          else if (m.paused) key = 'holding';   // standing still on purpose between clips
           else {
             key = clip(m) + ' ' + m.currentTime.toFixed(3);
             const f = frameAt.get(m) || 0;
@@ -74,7 +75,7 @@
           }
           const w = watch.get(who);
           if (!w || w.key !== key) {
-            if (w && now - w.since >= 300) say(`${who}: STUCK ${((now - w.since) / 1000).toFixed(1)} s on ${w.key.split(' ')[0]}: ${w.why}`);
+            if (w && w.key !== 'holding' && w.key !== 'still pose' && now - w.since >= 300) say(`${who}: STUCK ${((now - w.since) / 1000).toFixed(1)} s on ${w.key.split(' ')[0]}: ${w.why}`);
             if (key === 'still pose' && (!w || w.key !== key)) say(`${who}: showing still pose (focus=${document.hasFocus()})`);
             watch.set(who, {key, since: now, why});
           }
@@ -96,7 +97,7 @@
             if (v.getVideoPlaybackQuality) { const p = v.getVideoPlaybackQuality(); dropped += p.droppedVideoFrames; total += p.totalVideoFrames; }
           }
           const mode = document.documentElement.dataset.figures || '…';
-          const stuckNow = [...watch].filter(([, w]) => w.key !== 'still pose' && now - w.since >= 300).map(([who, w]) => `${who} stuck ${((now - w.since) / 1000).toFixed(1)} s`).join(', ');
+          const stuckNow = [...watch].filter(([, w]) => w.key !== 'still pose' && w.key !== 'holding' && now - w.since >= 300).map(([who, w]) => `${who} stuck ${((now - w.since) / 1000).toFixed(1)} s`).join(', ');
           box.innerHTML = `mode: ${mode}\nvideo frames: ${(frames / dt).toFixed(1)}/s  (playing: ${live}; smooth = 24 per playing video)\n` +
             `page fps: ${(raf / dt).toFixed(1)}  worst pause: ${Math.round(worst)} ms\ndropped: ${dropped} of ${total}\n` +
             `now: ${stuckNow || 'both moving'}\n--- log ---\n${log.join('\n')}\n` + links;
@@ -107,6 +108,6 @@
   </script>
 </head>
 <body>
-  <script type="module" src="./servant.js?v=23"></script>
+  <script type="module" src="./servant.js?v=24"></script>
 </body>
 </html>
