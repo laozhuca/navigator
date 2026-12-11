@@ -28,7 +28,7 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 .busy #cursor { visibility: hidden; }
 
 /* The two small veiled figures (servant.js): outside the tank, in front of the frame's lower corners.
-   Each canvas reaches past her (15% each side) to hold the shadow she casts on the wall. */
+   Each canvas is a little wider than she is (15% each side). */
 .servant { --fig: clamp(132px, min(36vh, 50.4vw), 360px);   /* her own height */
   --edge: calc(clamp(8px, 5vw, 90px) - var(--fig) * 464 / 486 * .15);
   position: fixed; z-index: 2; pointer-events: none;
