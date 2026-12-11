@@ -68,7 +68,7 @@ function figure(id, mirrored, startAt) {
       'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'));
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision mediump float;
       varying vec2 uv; uniform sampler2D clip; uniform float mirror;
-      // the canvas is wider than she is: 15% spare on each side, room for her shadow
+      // the canvas is a little wider than she is (15% spare on each side)
       const vec2 SPAN = vec2(1.3, 1.), PAD = vec2(.15, 0.);
       float coverage(vec2 f) {           // her cut-out at figure coordinates f, nothing outside her frame
         float inside = step(0., f.x) * step(f.x, 1.) * step(0., f.y) * step(f.y, 1.);
@@ -86,15 +86,7 @@ function figure(id, mirrored, startAt) {
         vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
         float body = exp(-1.2 * dot(b, b));
         c *= .1 + 1.15 * spot + .38 * body;
-        // her shadow on the wall behind: thrown to the side and well below her head; soft at the edges
-        vec2 sf = f - vec2(.09, .12);
-        float sh = 0.;
-        for (int i = 0; i < 12; i++) {
-          float ang = float(i) * 2.39996, rad = .028 * sqrt((float(i) + .5) / 12.);
-          sh += coverage(sf + rad * vec2(cos(ang), sin(ang)));
-        }
-        sh = sh / 12. * .82;
-        gl_FragColor = vec4(c * a, a + sh * (1. - a));
+        gl_FragColor = vec4(c * a, a);
       }`));
     gl.linkProgram(program);
     gl.useProgram(program);
