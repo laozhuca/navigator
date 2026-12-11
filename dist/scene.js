@@ -15,7 +15,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=2';
+import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=3';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.46;      // fog density: thicker than the swim test, as asked
@@ -23,7 +23,13 @@ const MURK = 0.46;      // fog density: thicker than the swim test, as asked
 // test, so the water looks as murky as it does there.
 const CLOSE = new THREE.Vector3(0, -0.25, -4.2);
 
-const MODEL_BYTES = 13075324;   // creature.glb, unpacked
+// Small screens (iPhone, iPad, or a screen under 1400 points across) get a lighter creature:
+// its pictures at half the size (creature-small.glb, about a third of the download) and its
+// brain left at the model's own triangles instead of four times as many.
+const SMALL = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  || Math.max(screen.width, screen.height) < 1400;
+const MODEL = SMALL ? './creature-small.glb' : './creature.glb';
+const MODEL_BYTES = SMALL ? 3981952 : 13075324;   // the file, unpacked
 
 export function createScene(canvas, onProgress = () => {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -172,8 +178,8 @@ export function createScene(canvas, onProgress = () => {}) {
   scene.add(rig);
 
   const ready = new Promise((resolve, reject) => {
-    new GLTFLoader().load(new URL('./creature.glb', import.meta.url).href, gltf => {
-      prepareCreature(gltf.scene, uniforms);
+    new GLTFLoader().load(new URL(MODEL, import.meta.url).href, gltf => {
+      prepareCreature(gltf.scene, uniforms, {fine: !SMALL});
       gltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
       for (let i = 0; i < 2; i++) {
         const l = new THREE.PointLight(0x2f8cff, 0, 0.9, 2);
