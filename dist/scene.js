@@ -153,6 +153,48 @@ export function createScene(canvas, onProgress = () => {}) {
     scene.add(s); clouds.push(s);
   }
 
+  // ---------- frozen water ----------
+  // While the creature hides, nothing in the murk changes but the specks: the murk is drawn once
+  // (fog, glow and all) and kept as a picture, and only the specks are drawn over it each frame,
+  // still glinting (the glow round a glint is too small to miss). The whole water is drawn again
+  // as soon as the creature is summoned.
+  const speckScene = new THREE.Scene();
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const stillScene = new THREE.Scene();
+  const stillQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: {picture: {value: null}}, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    // the picture is already the finished image: copied as it is
+    fragmentShader: 'uniform sampler2D picture; varying vec2 vUv; void main() { gl_FragColor = texture2D(picture, vUv); }'}));
+  stillScene.add(stillQuad);
+  let picture = null, frozen = false;
+  const bufferSize = new THREE.Vector2();
+  function freeze() {
+    // the murk without its specks, drawn the usual way and copied off the screen
+    specks.visible = false;
+    composer.render();
+    specks.visible = true;
+    renderer.getDrawingBufferSize(bufferSize);
+    if (!picture || picture.image.width !== bufferSize.x || picture.image.height !== bufferSize.y) {
+      picture?.dispose();
+      picture = new THREE.FramebufferTexture(bufferSize.x, bufferSize.y);
+      stillQuad.material.uniforms.picture.value = picture;
+    }
+    renderer.copyFramebufferToTexture(picture);
+    speckScene.add(specks);   // (taken out of the water while it is frozen)
+    frozen = true;
+  }
+  function thaw() {
+    scene.add(specks);
+    frozen = false;
+  }
+  function drawFrozen() {
+    renderer.render(stillScene, flat);
+    renderer.autoClear = false;
+    renderer.render(speckScene, camera);
+    renderer.autoClear = true;
+  }
+
   // ---------- creature ----------
   const uniforms = makeUniforms();
 
@@ -277,11 +319,12 @@ export function createScene(canvas, onProgress = () => {}) {
     return pos.distanceTo(camera.position) - radius > 6 || !inView(1.1);
   }
 
-  let t = 0, last = performance.now();
+  let t = 0, last = performance.now(), cloudT = 0;
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     t += dt;
+    if (!frozen) cloudT += dt;   // the silt stands still while the water is frozen, and carries on from there
     const hidden = unseen();
     const boost = hidden ? 4 : 1;
     uniforms.uTime.value = t;
@@ -387,17 +430,22 @@ export function createScene(canvas, onProgress = () => {}) {
     specks.rotation.y = Math.sin(t * 0.03) * 0.05;
     for (const s of clouds) {
       const u = s.userData;
-      const a = u.a + t * u.w;
-      s.position.set(CLOSE.x + Math.cos(a) * u.r, CLOSE.y + u.y + Math.sin(t * 0.15 + u.ph) * 0.3, CLOSE.z + Math.sin(a) * u.r);
+      const a = u.a + cloudT * u.w;
+      s.position.set(CLOSE.x + Math.cos(a) * u.r, CLOSE.y + u.y + Math.sin(cloudT * 0.15 + u.ph) * 0.3, CLOSE.z + Math.sin(a) * u.r);
     }
 
     const seen = !unseen();
     for (const m of meshes) m.visible = seen;
-    composer.render();
+    // hiding and out of sight (and loaded): the water may be frozen; anything else draws it all
+    const still = state === 'hiding' && !seen && meshes.length > 0;
+    if (still && !frozen) freeze();
+    else if (!still && frozen) thaw();
+    if (frozen) drawFrozen(); else composer.render();
     requestAnimationFrame(frame);
   }
 
   function resize() {
+    if (frozen) thaw();   // a new size: the frozen picture is taken again
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
