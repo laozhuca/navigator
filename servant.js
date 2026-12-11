@@ -10,7 +10,7 @@ import {muted, setMuted} from './sound.js?v=6';
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
 const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
-const VOICE = {silence: './servant/silence.mp4?v=1', speak: './servant/speak.mp4?v=1'};
+const VOICE = {silence: './servant/silence.mp4?v=2', speak: './servant/speak.mp4?v=2'};
 const blobs = new Array(CLIPS).fill(null);       // object URLs of clips held in memory
 const voices = {silence: null, speak: null};
 const loaded = () => blobs.flatMap((u, i) => (u ? [i] : []));
