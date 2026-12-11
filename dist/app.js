@@ -1,5 +1,5 @@
 import './frame.js?v=6';
-import './servant.js?v=24';
+import './servant.js?v=25';
 import {createScene} from './scene.js?v=38';
 import * as sand from './sand.js?v=23';
 import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant} from './sound.js?v=6';
@@ -64,6 +64,7 @@ function focusPrompt() {
   input.focus({preventScroll: true});
 }
 document.addEventListener('click', event => {
+  if (event.defaultPrevented) return;   // e.g. a tap on a veiled figure (servant.js): no keyboard for that
   if (isPageBackground(event.target) || event.target === form) focusPrompt();
 });
 document.addEventListener('keydown', event => {
