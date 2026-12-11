@@ -158,7 +158,7 @@ export function createScene(canvas, onProgress = () => {}) {
       Object.assign(sh.uniforms, uniforms);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform float uBlink; uniform float uGlow; varying float vEye; varying vec3 vSkin;
+          uniform float uBlink; uniform float uGlow; uniform float uTime; varying float vEye; varying vec3 vSkin;
           // skin detail, fixed to the body (its rest shape), so it never swims over the surface
           float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           float vnoise(vec3 x) {
@@ -168,7 +168,13 @@ export function createScene(canvas, onProgress = () => {}) {
           }
           float veins(vec3 p) {   // thin branching ridges
             float a = 1.0 - abs(vnoise(p * 9.0) * 2.0 - 1.0), b = 1.0 - abs(vnoise(p * 19.0 + 3.1) * 2.0 - 1.0);
-            return pow(a, 14.0) * 0.8 + pow(b, 18.0) * 0.5;
+            float c = 1.0 - abs(vnoise(p * 41.0 + 7.7) * 2.0 - 1.0);   // and the finest capillaries
+            return pow(a, 14.0) * 0.8 + pow(b, 18.0) * 0.5 + pow(c, 24.0) * 0.35;
+          }
+          // a slow heartbeat, lub-dub, its wave running up the body into the brain
+          float pump(vec3 p) {
+            float ph = fract(uTime * 0.8 - dot(p, vec3(0.0, 1.0, 0.35)) * 0.55);
+            return exp(-pow((ph - 0.06) / 0.035, 2.0)) + 0.55 * exp(-pow((ph - 0.25) / 0.05, 2.0));
           }
           float skinHeight(vec3 p, float fade) {
             float wrinkle = vnoise(p * vec3(34.0, 90.0, 34.0)) * 0.6 + vnoise(p * 60.0) * 0.4;   // fine creases, running across
@@ -176,14 +182,19 @@ export function createScene(canvas, onProgress = () => {}) {
             return wrinkle * 0.55 + (1.0 - smoothstep(0.22, 0.5, pores)) * -0.36 * fade + veins(p) * 0.35;
           }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
+          float skinVessel, skinPump;
           {   // vessels seen under the skin: the painted red ones (the most strongly red parts) turn blue-green
             vec3 sc = sqrt(diffuseColor.rgb);
             float redness = (sc.r - max(sc.g, sc.b)) / max(sc.r, 1e-3);
             float vessel = smoothstep(0.36, 0.62, redness);
+            skinVessel = vessel;
+            // they pump: strongest over the brain, each beat filling them darker and fuller
+            skinPump = pump(vSkin) * mix(0.3, 1.0, smoothstep(-0.05, 0.3, vSkin.y));
             float vl = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vl * vec3(0.5, 0.85, 1.15), vessel * 0.85);   // seen through skin: muted, blue-green
+            vec3 blood = vl * vec3(0.5, 0.85, 1.15) * (1.0 - 0.35 * skinPump);
+            diffuseColor.rgb = mix(diffuseColor.rgb, blood, vessel * (0.8 + 0.15 * skinPump));   // seen through skin: muted, blue-green
           }
-          float skinVein = veins(vSkin);
+          float skinVein = veins(vSkin) * (1.0 + 0.7 * skinPump);
           float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
           diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
@@ -191,7 +202,7 @@ export function createScene(canvas, onProgress = () => {}) {
           {
             float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
             float fade = 1.0 - smoothstep(0.35, 1.2, fw);           // pores only where they are big enough to see
-            float hgt = skinHeight(vSkin, fade) * 0.0045;
+            float hgt = (skinHeight(vSkin, fade) + skinVessel * (0.35 + 1.1 * skinPump)) * 0.0045;   // vessels stand up from the skin, swelling with each beat
             vec3 pos = -vViewPosition, dpdx = dFdx(pos), dpdy = dFdy(pos);
             float hx = dFdx(hgt), hy = dFdy(hgt);
             vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
