@@ -1,5 +1,5 @@
 import './frame.js?v=6';
-import './servant.js?v=14';
+import './servant.js?v=15';
 import {createScene} from './scene.js?v=26';
 import * as sand from './sand.js?v=21';
 import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant} from './sound.js?v=6';
