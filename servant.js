@@ -571,15 +571,19 @@ function reelFigure(id, mirrored, startAt) {
 // ---------- clicking a figure toggles the sound ----------
 // The figures sit under the page's text layer, so the page listens for clicks and checks whether one landed on her.
 const over = (e) => !e.target.closest('form, button, a, input, textarea') && figures.find((f) => f.hit(e.clientX, e.clientY));
+// (listening first, in the capture phase, and marking the click as handled, so the page does not also treat
+// it as a tap on the water and put the cursor in the prompt, which on iPhone and iPad opens the keyboard)
 addEventListener('click', (e) => {
   const f = over(e);
-  if (!f || speaking) return;
+  if (!f) return;
+  e.preventDefault();
+  if (speaking) return;
   if (!muted) {
     f.say('silence', () => setMuted(true), 2.9);       // the room falls quiet once she has said it
   } else {
     f.say('speak', () => setMuted(false));             // the sound comes back once she has said it
   }
-});
+}, true);
 addEventListener('pointermove', (e) => {
   document.documentElement.style.cursor = e.pointerType === 'mouse' && over(e) ? 'pointer' : '';
 }, {passive: true});
