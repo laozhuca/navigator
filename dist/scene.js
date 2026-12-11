@@ -99,9 +99,9 @@ export function createScene(canvas, onProgress = () => {}) {
     return texture;
   })();
   // same density of specks as the swim test: 5000 in a 16 x 8 x 16 block
-  // (fewer on iPhone and iPad, to spare their battery and keep them smooth)
+  // (far fewer on iPhone and iPad, as are the silt clouds below, to spare their battery and keep them smooth)
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const N = apple ? 2000 : 5000, pp = new Float32Array(N * 3);
+  const N = apple ? 100 : 5000, pp = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 16; pp[i * 3 + 1] = (Math.random() - .5) * 8; pp[i * 3 + 2] = 4 - Math.random() * 16; }
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
@@ -136,7 +136,7 @@ export function createScene(canvas, onProgress = () => {}) {
   // As in the swim test: the clouds drift slowly round the place where the creature is seen.
   // Each cloud is drawn over every pixel it covers, so many large ones cost far more
   // than anything else in the water: only a few, a little smaller and a little denser.
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0, n = apple ? 3 : 6; i < n; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: i % 3 ? 0x5a4127 : 0x6e5434, transparent: true, opacity: 0.28 + Math.random() * 0.3, depthWrite: false}));
     s.scale.setScalar(1.5 + Math.random() * 2.5);
     s.userData = {a: Math.random() * Math.PI * 2, r: 0.5 + Math.random() * 4.5, y: (Math.random() - 0.5) * 3, w: 0.01 + Math.random() * 0.03, ph: Math.random() * 6};
