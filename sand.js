@@ -21,9 +21,14 @@ document.body.append(canvas);
 const ctx = canvas.getContext('2d');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
+// Small screens (iPhone, iPad, or under 1400 points across) draw the sand and glyphs at normal
+// resolution instead of the screen's double one, and work their glow out at a quarter size, not half.
+const SMALL = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  || Math.max(screen.width, screen.height) < 1400;
+const GS = SMALL ? 4 : 2;   // how much smaller the glow is worked out
 let dpr = 1, width = 0, height = 0, running = false, last = 0;
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = SMALL ? 1 : Math.min(devicePixelRatio || 1, 2);
   width = innerWidth;
   height = innerHeight;
   canvas.width = Math.round(width * dpr);
@@ -152,11 +157,11 @@ function flareOf(job, out) {
   const lg = job.flare.getContext('2d');
   lg.clearRect(0, 0, job.flare.width, job.flare.height);
   lg.shadowColor = 'rgba(255, 240, 200, 1)';
-  lg.shadowBlur = job.u * 0.14;
+  lg.shadowBlur = job.u * 0.14 * 2 / GS;
   lg.drawImage(job.fresh, 0, 0);
   lg.drawImage(job.fresh, 0, 0);
   lg.shadowColor = 'rgba(255, 205, 120, 1)';
-  lg.shadowBlur = job.u * 0.45;
+  lg.shadowBlur = job.u * 0.45 * 2 / GS;
   lg.drawImage(job.fresh, 0, 0);
   lg.shadowColor = 'transparent';
   out.save();
@@ -165,7 +170,7 @@ function flareOf(job, out) {
   out.restore();
 }
 
-// Worked out at half size (it is soft anyway): a quarter of the work.
+// Worked out at half size, or a quarter on small screens (it is soft anyway).
 function glowAround(to, from, u) {
   const g = to.getContext('2d');
   const k = to.width / from.width;
@@ -431,7 +436,7 @@ function* gatherSteps(elements, {sweep = 0.9, rise = 1, glyphs = false, gilded =
   // gold text is built as bare faces, its glow worked out from them
   const faces = gilded && copy.img.face && latin.img.face;
   const glow = faces ? document.createElement('canvas') : null;
-  if (glow) { glow.width = Math.ceil(build.width / 2); glow.height = Math.ceil(build.height / 2); }
+  if (glow) { glow.width = Math.ceil(build.width / GS); glow.height = Math.ceil(build.height / GS); }
   // what has just formed, fading: it flares brighter as it first appears
   const fresh = glow ? document.createElement('canvas') : null, flare = glow ? document.createElement('canvas') : null;
   if (fresh) { fresh.width = flare.width = glow.width; fresh.height = flare.height = glow.height; }
@@ -655,7 +660,7 @@ function frame(now) {
         const cell = cells[job.next++];
         job.bg.drawImage(job.src || copy.img, cell.x, cell.y, cell.c, cell.c, cell.x, cell.y, cell.c, cell.c);
         if (job.fresh) {
-          job.fresh.getContext('2d').drawImage(job.src, cell.x, cell.y, cell.c, cell.c, cell.x / 2, cell.y / 2, cell.c / 2, cell.c / 2);
+          job.fresh.getContext('2d').drawImage(job.src, cell.x, cell.y, cell.c, cell.c, cell.x / GS, cell.y / GS, cell.c / GS, cell.c / GS);
           job.freshUntil = job.age + 1.6;
         }
         changed = true;

@@ -401,7 +401,9 @@ export function createScene(canvas, onProgress = () => {}) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
-    bloom.setSize(w, h);
+    // small screens: the glow worked out at half the water's own resolution
+    if (SMALL) bloom.setSize(w * renderer.getPixelRatio() / 2, h * renderer.getPixelRatio() / 2);
+    else bloom.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
