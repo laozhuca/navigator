@@ -8,6 +8,56 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <title>Navigator test: women only</title>
   <link rel="stylesheet" href="./style.css?v=18">
+  <style>
+    #meter { position: fixed; top: 8px; left: 8px; z-index: 9; font: 14px/1.45 ui-monospace, Menlo, monospace; color: #f8e6b0; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; white-space: pre; }
+    #meter a { color: #8fd0ff; margin-right: 10px; }
+  </style>
+  <script>
+    // Test meter: how many video frames the women actually get on screen, and which way they are shown.
+    // ?drawn  : force the WebGL-drawn player (no see-through video)
+    // ?nofilter : see-through video without the CSS darkening (she looks too bright; this only tests speed)
+    (() => {
+      const q = new URLSearchParams(location.search);
+      if (q.has('drawn')) {
+        const can = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function (t) { return /hvc1/.test(t) ? '' : can.call(this, t); };
+      }
+      if (q.has('nofilter')) document.head.insertAdjacentHTML('beforeend', '<style>.servant { filter: none !important; }</style>');
+      const vids = new Set(), count = new WeakMap();
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (!vids.has(this)) {
+          vids.add(this);
+          if (this.requestVideoFrameCallback) {
+            const tick = () => { count.set(this, (count.get(this) || 0) + 1); this.requestVideoFrameCallback(tick); };
+            this.requestVideoFrameCallback(tick);
+          }
+        }
+        return play.call(this);
+      };
+      let raf = 0; const loop = () => { raf++; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+      let last = performance.now(), worst = 0, prevT = performance.now();
+      const gaps = () => { const t = performance.now(); worst = Math.max(worst, t - prevT); prevT = t; requestAnimationFrame(gaps); };
+      requestAnimationFrame(gaps);
+      addEventListener('DOMContentLoaded', () => {
+        const box = document.createElement('div'); box.id = 'meter'; document.body.append(box);
+        const links = '<a href="?">normal</a><a href="?drawn">drawn</a><a href="?nofilter">no filter</a>';
+        setInterval(() => {
+          const now = performance.now(), dt = (now - last) / 1000; last = now;
+          let frames = 0, live = 0, dropped = 0, total = 0;
+          for (const v of vids) {
+            frames += count.get(v) || 0; count.set(v, 0);
+            if (!v.paused && !v.ended) live++;
+            if (v.getVideoPlaybackQuality) { const p = v.getVideoPlaybackQuality(); dropped += p.droppedVideoFrames; total += p.totalVideoFrames; }
+          }
+          const mode = document.documentElement.dataset.figures || '…';
+          box.innerHTML = `mode: ${mode}\nvideo frames: ${(frames / dt).toFixed(1)}/s  (playing: ${live}; smooth = 24 per playing video)\n` +
+            `page fps: ${(raf / dt).toFixed(1)}  worst pause: ${Math.round(worst)} ms\ndropped: ${dropped} of ${total}\n` + links;
+          raf = 0; worst = 0;
+        }, 1000);
+      });
+    })();
+  </script>
 </head>
 <body>
   <script type="module" src="./servant.js?v=20"></script>
