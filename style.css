@@ -53,10 +53,13 @@ output.shown { opacity: 1; }
 output span { opacity: 0; transition: opacity .8s ease; }
 output span.in { opacity: 1; }
 
-/* While the creature loads, a thin line of light spreads across the middle. */
-#progress { display: none; position: fixed; left: calc(var(--ol, 0px) + clamp(12px, 2vw, 30px)); right: calc(var(--or, 0px) + clamp(12px, 2vw, 30px)); top: 50%; height: 2px; background: #1c140b; }
-#progress > div { height: 100%; background: var(--eye); transform: scaleX(var(--loaded, 0)); transition: transform .3s ease-out; box-shadow: 0 0 6px 1px var(--eye-glow), 0 0 24px 4px var(--eye-glow); }
-#progress > span { position: absolute; left: 0; right: 0; top: 1.2em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; text-shadow: var(--glow); }
+/* While the creature loads, a thin line of gold light spreads across the middle, in the dark. */
+#progress { display: none; position: fixed; left: calc(var(--ol, 0px) + clamp(12px, 2vw, 30px)); right: calc(var(--or, 0px) + clamp(12px, 2vw, 30px)); top: 50%; height: 2px; background: rgba(248, 230, 176, .08); }
+#progress > div { height: 100%; background: var(--ink); transform: scaleX(var(--loaded, 0)); transition: transform .3s ease-out; box-shadow: var(--glow); }
+/* Until it has loaded the room is dark: the frame and the veiled figures (and the water) are unlit,
+   and the light comes up once loading ends. Over the frame and the figures, under the words and the line. */
+#dark { position: fixed; inset: 0; z-index: 3; background: #000; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 1.8s ease-in, visibility 0s 1.8s; }
+.loading #dark { opacity: 1; visibility: visible; transition: none; }
 #progress.full > div { animation: prepare 1.2s ease-in-out infinite alternate; }
 @keyframes prepare { to { opacity: .55; } }
 .loading #progress { display: block; animation: line-in .3s .4s both; }
