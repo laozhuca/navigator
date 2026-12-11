@@ -10,7 +10,7 @@ canvas.setAttribute('aria-hidden', 'true');
 document.body.append(canvas);
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
-const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=1`;
+const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
 let last = -1;
 function pick() {
   // the calm blinking clip comes up about a third of the time; never the same clip twice running
