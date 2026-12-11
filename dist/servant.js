@@ -1,27 +1,36 @@
 // Two small veiled figures stand outside the tank, in front of the frame's lower corners (the left one
-// mirrored, so both face inward), far smaller than the creature. Her clip carries its own cut-out: colour above, coverage below (white = her);
-// a tiny WebGL pass joins the two.
-// She has a set of short clips that all start and end on the same still, front-facing pose,
-// so one can follow another at random without a jump. Every clip is downloaded whole in the background
-// (one at a time, so the creature's model still loads first), and she only ever switches to a clip that
-// is fully in memory with its first frame decoded; until more arrive she repeats one she has.
+// mirrored, so both face inward), far smaller than the creature. Each clip carries its own cut-out:
+// colour above, coverage below (white = her); a tiny WebGL pass joins the two.
+// Their idle clips all start and end on the same still, front-facing pose, so one can follow another at
+// random without a jump. Every clip is downloaded whole in the background (one at a time, so the creature's
+// model still loads first), and a figure only switches to a clip that is fully in memory with its first
+// frame decoded; until more arrive she repeats one she has.
+// They also keep the sound: click either one and she says "silence" (sound off) or "you may speak" (sound on).
+import {muted, setMuted} from './sound.js?v=6';
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
 const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
+const VOICE = {silence: './servant/silence.mp4?v=1', speak: './servant/speak.mp4?v=1'};
 const blobs = new Array(CLIPS).fill(null);       // object URLs of clips held in memory
+const voices = {silence: null, speak: null};
 const loaded = () => blobs.flatMap((u, i) => (u ? [i] : []));
-async function fetchClip(i) {
-  for (let attempt = 0; attempt < 3 && !blobs[i]; attempt++) {
+async function fetchUrl(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const r = await fetch(clipUrl(i));
-      if (r.ok) blobs[i] = URL.createObjectURL(await r.blob());
+      const r = await fetch(url);
+      if (r.ok) return URL.createObjectURL(await r.blob());
     } catch (e) { await new Promise((ok) => setTimeout(ok, 2000)); }
   }
+  return null;
 }
-// the calm blinking clip first, then the rest in random order, one after another
+const fetchClip = async (i) => { if (!blobs[i]) blobs[i] = await fetchUrl(clipUrl(i)); };
+// the calm blinking clip first; then both spoken lines; then the rest in random order, one after another
 const order = [0, ...Array.from({length: CLIPS - 1}, (_, k) => k + 1).sort(() => Math.random() - 0.5)];
 const firstClip = fetchClip(0);
-const fetchRest = async () => { for (const i of order.slice(1)) await fetchClip(i); };
+const fetchRest = async () => {
+  for (const k of ['silence', 'speak']) voices[k] = voices[k] || await fetchUrl(VOICE[k]);
+  for (const i of order.slice(1)) await fetchClip(i);
+};
 if (document.readyState === 'complete') setTimeout(fetchRest, 1500);
 else addEventListener('load', () => setTimeout(fetchRest, 1500), {once: true});
 
@@ -40,6 +49,12 @@ const makeVideo = () => {
   v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
   return v;
 };
+
+// The canvas is a little wider than she is (15% spare on each side); x and y here are in her own frame, 0..1.
+const SPAN_X = 1.3, PAD_X = 0.15;
+const figures = [];
+let speaking = false;
+
 function figure(id, mirrored, startAt) {
   const canvas = document.createElement('canvas');
   canvas.id = id; canvas.className = 'servant';
@@ -47,6 +62,7 @@ function figure(id, mirrored, startAt) {
   document.body.append(canvas);
   let current = 0;
   let video = makeVideo(), next = makeVideo();
+  const voice = makeVideo();
   let nextClip = -1, nextReady = false;
   // load a clip into the waiting player and decode its first frame, so the switch is instant
   function prepareNext() {
@@ -60,105 +76,187 @@ function figure(id, mirrored, startAt) {
     }, {once: true});
   }
 
-  const gl = canvas.getContext('webgl', {premultipliedAlpha: true, alpha: true});
-  if (gl) {
-    const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
-    const program = gl.createProgram();
-    gl.attachShader(program, shader(gl.VERTEX_SHADER,
-      'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision mediump float;
-      varying vec2 uv; uniform sampler2D clip; uniform float mirror;
-      // the canvas is a little wider than she is (15% spare on each side)
-      const vec2 SPAN = vec2(1.3, 1.), PAD = vec2(.15, 0.);
-      float coverage(vec2 f) {           // her cut-out at figure coordinates f, nothing outside her frame
-        float inside = step(0., f.x) * step(f.x, 1.) * step(0., f.y) * step(f.y, 1.);
-        return inside * smoothstep(.06, .94, texture2D(clip, vec2(f.x, .5 + clamp(f.y, 0., 1.) * .499)).g);
-      }
-      void main() {
-        vec2 f = vec2(mix(uv.x, 1. - uv.x, mirror), uv.y) * SPAN - PAD;
-        float a = coverage(f);
-        vec3 c = texture2D(clip, vec2(clamp(f.x, 0., 1.), clamp(f.y, 0., 1.) * .5)).rgb;
-        c *= vec3(1., .96, .9);   // the same warm light as the room
-        // she stands almost in darkness; one soft spotlight falls across her eyes
-        vec2 d = (f - vec2(.54, .42)) / vec2(.19, .07);
-        float spot = exp(-1.4 * dot(d, d));
-        // and a bigger, softer, dimmer pool of light over her body
-        vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
-        float body = exp(-1.2 * dot(b, b));
-        c *= .1 + 1.15 * spot + .38 * body;
-        gl_FragColor = vec4(c * a, a);
-      }`));
-    gl.linkProgram(program);
-    gl.useProgram(program);
-    gl.uniform1f(gl.getUniformLocation(program, 'mirror'), mirrored ? 1 : 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(program, 'p');
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  
-    const size = () => {
-      const dpr = Math.min(devicePixelRatio || 1, 2), box = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.round(box.width * dpr));
-      canvas.height = Math.max(1, Math.round(box.height * dpr));
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      shownClip = null;   // resizing clears the canvas: draw the current frame again
-    };
-    new ResizeObserver(size).observe(canvas);
-  
-    // one steady loop; a frame is uploaded only when the playing clip has moved on
-    let shownClip = null, shownTime = -1;
-    const draw = () => {
-      if (video.readyState >= 2 && (video !== shownClip || video.currentTime !== shownTime)) {
-        shownClip = video; shownTime = video.currentTime;
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        canvas.classList.add('shown');
-      }
-      requestAnimationFrame(draw);
-    };
-    firstClip.then(() => {
-      video.src = blobs[0] || clipUrl(0);
-      video.addEventListener('loadeddata', () => { video.currentTime = startAt; size(); draw(); play(); }, {once: true});
-    });
-  
-    // when a clip ends, the prepared one takes over at once; if none is ready yet, the same clip plays again
-    const onEnded = (e) => {
-      if (e.target !== video) return;
-      if (nextReady) {
-        const done = video;
-        video = next; playing.delete(current); current = nextClip; playing.add(current);
-        video.currentTime = 0;
-        next = done;
-      } else video.currentTime = 0;
-      play();
-      if (loaded().length) prepareNext();
-    };
-    video.addEventListener('ended', onEnded);
-    next.addEventListener('ended', onEnded);
-    // the first other clip to arrive is made ready behind the one playing
-    const waitForMore = setInterval(() => { if (!nextReady && loaded().some((i) => i !== current && !playing.has(i))) { prepareNext(); clearInterval(waitForMore); } }, 500);
-  
-    // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
-    let lastTime = -1, stuckFor = 0;
-    setInterval(() => {
-      if (document.hidden || !video.src) return;
-      if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
-      stuckFor++;
-      if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
-      if (stuckFor === 2) play();
-      if (stuckFor >= 4) { stuckFor = 0; onEnded({target: video}); }   // playing but frozen: move on
-    }, 500);
-  
-    // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
-    function play() { video.play().catch(() => {}); }
-    for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); });
+  const self = {canvas, mirrored, hit, say};
+  figures.push(self);
+
+  // is the point (in page pixels) on her? a cone from the top of her hood down to her shoulders
+  function hit(x, y) {
+    const r = canvas.getBoundingClientRect();
+    let fx = ((x - r.left) / r.width) * SPAN_X - PAD_X, fy = (y - r.top) / r.height;
+    if (mirrored) fx = 1 - fx;
+    if (fy < 0.03 || fy > 1) return false;
+    return Math.abs(fx - 0.54) < 0.14 + 0.36 * fy;
   }
+
+  const gl = canvas.getContext('webgl', {premultipliedAlpha: true, alpha: true});
+  if (!gl) return;
+  const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
+  const program = gl.createProgram();
+  gl.attachShader(program, shader(gl.VERTEX_SHADER,
+    'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision mediump float;
+    varying vec2 uv; uniform sampler2D clip, previous; uniform float mirror, fade;
+    vec4 shade(sampler2D t, vec2 f) {
+      float inside = step(0., f.x) * step(f.x, 1.);
+      float a = inside * smoothstep(.06, .94, texture2D(t, vec2(f.x, .5 + f.y * .499)).g);
+      vec3 c = texture2D(t, vec2(clamp(f.x, 0., 1.), f.y * .5)).rgb;
+      c *= vec3(1., .96, .9);   // the same warm light as the room
+      // she stands almost in darkness; one soft spotlight falls across her eyes
+      vec2 d = (f - vec2(.54, .42)) / vec2(.19, .07);
+      float spot = exp(-1.4 * dot(d, d));
+      // and a bigger, softer, dimmer pool of light over her body
+      vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
+      float body = exp(-1.2 * dot(b, b));
+      c *= .1 + 1.15 * spot + .38 * body;
+      return vec4(c * a, a);
+    }
+    void main() {
+      vec2 f = vec2(mix(uv.x, 1. - uv.x, mirror) * ${SPAN_X.toFixed(2)} - ${PAD_X.toFixed(2)}, uv.y);
+      // when she breaks off one clip for another, the two blend for a moment instead of jumping
+      gl_FragColor = fade < 1. ? mix(shade(previous, f), shade(clip, f), fade) : shade(clip, f);
+    }`));
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  gl.uniform1f(gl.getUniformLocation(program, 'mirror'), mirrored ? 1 : 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'clip'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'previous'), 1);
+  const fadeAt = gl.getUniformLocation(program, 'fade');
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(program, 'p');
+  gl.enableVertexAttribArray(at);
+  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  const texture = () => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3));
+    return t;
+  };
+  let frontTex = texture(), backTex = texture();   // the playing clip, and the last frame of the one before
+  let fadeStart = -1;
+  const FADE = 300;
+
+  let shownClip = null, shownTime = -1;
+  const size = () => {
+    const dpr = Math.min(devicePixelRatio || 1, 2), box = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(box.width * dpr));
+    canvas.height = Math.max(1, Math.round(box.height * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    shownClip = null;   // resizing clears the canvas: draw the current frame again
+  };
+  new ResizeObserver(size).observe(canvas);
+
+  // one steady loop; a frame is uploaded only when the playing clip has moved on, or while blending
+  const draw = (now) => {
+    const fading = fadeStart !== -1;
+    if (video.readyState >= 2 && (fading || video !== shownClip || video.currentTime !== shownTime)) {
+      shownClip = video; shownTime = video.currentTime;
+      if (fadeStart === -2) fadeStart = performance.now();   // the blend starts with the new clip's first frame
+      const fade = fading ? Math.min(1, (performance.now() - fadeStart) / FADE) : 1;
+      if (fade >= 1) fadeStart = -1;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, backTex);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frontTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+      gl.uniform1f(fadeAt, fade);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      canvas.classList.add('shown');
+    }
+    requestAnimationFrame(draw);
+  };
+  firstClip.then(() => {
+    video.src = blobs[0] || clipUrl(0);
+    video.addEventListener('loadeddata', () => { video.currentTime = startAt; size(); draw(); play(); }, {once: true});
+  });
+
+  // when a clip ends, the prepared one takes over at once; if none is ready yet, the same clip plays again
+  const onEnded = (e) => {
+    if (e.target !== video) return;
+    if (video === voice) {                   // she has finished speaking: back to her idle clips
+      voice.muted = true;
+      if (self.afterSpeech) { self.afterSpeech(); self.afterSpeech = null; }
+      speaking = false;
+      video = nextReady ? next : makeIdle();
+      if (video === next) { current = nextClip; playing.add(current); next = makeVideo(); next.addEventListener('ended', onEnded); }
+      video.currentTime = 0; play();
+      if (loaded().length) prepareNext();
+      return;
+    }
+    if (nextReady) {
+      const done = video;
+      video = next; playing.delete(current); current = nextClip; playing.add(current);
+      video.currentTime = 0;
+      next = done;
+    } else video.currentTime = 0;
+    play();
+    if (loaded().length) prepareNext();
+  };
+  // a fresh idle player on the clip she was last showing (used if nothing else is ready after she speaks)
+  function makeIdle() {
+    const v = makeVideo();
+    v.src = blobs[current] || blobs[0] || clipUrl(0);
+    v.addEventListener('ended', onEnded);
+    return v;
+  }
+  video.addEventListener('ended', onEnded);
+  next.addEventListener('ended', onEnded);
+  voice.addEventListener('ended', onEnded);
+  // the first other clip to arrive is made ready behind the one playing
+  const waitForMore = setInterval(() => { if (!nextReady && loaded().some((i) => i !== current && !playing.has(i))) { prepareNext(); clearInterval(waitForMore); } }, 500);
+
+  // she speaks one of her lines: blend from wherever she is into the spoken clip, with its sound on
+  function say(line, after) {
+    const url = voices[line];
+    if (!url) return false;
+    speaking = true;
+    self.afterSpeech = after;
+    const old = video;
+    voice.src = url;
+    voice.muted = false;
+    voice.currentTime = 0;
+    // keep the frame she is showing, and blend from it
+    [frontTex, backTex] = [backTex, frontTex];
+    fadeStart = -2;
+    video = voice;
+    old.pause();
+    if (old !== next) { playing.delete(current); }
+    play();
+    return true;
+  }
+
+  // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
+  let lastTime = -1, stuckFor = 0;
+  setInterval(() => {
+    if (document.hidden || !video.src) return;
+    if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
+    stuckFor++;
+    if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
+    if (stuckFor === 2) play();
+    if (stuckFor >= 4) { stuckFor = 0; onEnded({target: video}); }   // playing but frozen: move on
+  }, 500);
+
+  // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
+  function play() { video.play().catch(() => {}); }
+  for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); });
 }
 
 figure('servant', false, 0);
 figure('servant-left', true, 4);   // starts mid-way through the blinking clip, out of step with the other
+
+// ---------- clicking a figure toggles the sound ----------
+// The figures sit under the page's text layer, so the page listens for clicks and checks whether one landed on her.
+const over = (e) => !e.target.closest('form, button, a, input, textarea') && figures.find((f) => f.hit(e.clientX, e.clientY));
+addEventListener('click', (e) => {
+  const f = over(e);
+  if (!f || speaking) return;
+  if (!muted) {
+    if (f.say('silence')) setMuted(true);              // the room falls quiet as she speaks
+  } else {
+    f.say('speak', () => setMuted(false));             // the sound comes back once she has said it
+  }
+});
+addEventListener('pointermove', (e) => {
+  document.documentElement.style.cursor = e.pointerType === 'mouse' && over(e) ? 'pointer' : '';
+}, {passive: true});
