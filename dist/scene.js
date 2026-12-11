@@ -126,7 +126,9 @@ export function createScene(canvas, onProgress = () => {}) {
     pg.attributes.color.needsUpdate = true;
   }
   sparkle(0);
-  const specks = new THREE.Points(pg, new THREE.PointsMaterial({vertexColors: true, fog: false, size: 0.02, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.9, depthWrite: false}));
+  const specks = new THREE.Points(pg, new THREE.PointsMaterial({vertexColors: true, fog: false, size: 0.02, map: soft, alphaTest: 0.01, transparent: true, opacity: 0.9, depthWrite: false,
+    // they add light: a speck faded to nothing vanishes instead of showing as a dark blot
+    blending: THREE.AdditiveBlending}));
   scene.add(specks);
   const clouds = [];
   // As in the swim test: the clouds drift slowly round the place where the creature is seen.
