@@ -34,6 +34,10 @@ const fetchRest = async () => {
 if (document.readyState === 'complete') setTimeout(fetchRest, 1500);
 else addEventListener('load', () => setTimeout(fetchRest, 1500), {once: true});
 
+// the neutral pose every clip starts and ends on, shown while the page is in the background
+const stillImage = new Image();
+stillImage.src = './servant/still.jpg?v=1';
+
 const playing = new Set();    // clips either figure is showing now, so they don't mirror each other
 function pick(current) {
   // the calm blinking clip comes up about a third of the time; never the same clip twice running (once there is a choice)
@@ -133,7 +137,16 @@ function figure(id, mirrored, startAt) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3));
     return t;
   };
-  let frontTex = texture(), backTex = texture();   // the playing clip, and the last frame of the one before
+  // video frames go into frontTex (alternating between two); prevTex is what a blend starts from
+  const texA = texture(), texB = texture(), stillTex = texture();
+  let frontTex = texA, prevTex = texB;
+  let still = false, stillReady = false, needsDraw = false;
+  const loadStill = () => {
+    gl.bindTexture(gl.TEXTURE_2D, stillTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, stillImage);
+    stillReady = true;
+  };
+  if (stillImage.complete && stillImage.naturalWidth) loadStill(); else stillImage.addEventListener('load', loadStill, {once: true});
   let fadeStart = -1;
   const FADE = 300;
 
@@ -143,21 +156,27 @@ function figure(id, mirrored, startAt) {
     canvas.width = Math.max(1, Math.round(box.width * dpr));
     canvas.height = Math.max(1, Math.round(box.height * dpr));
     gl.viewport(0, 0, canvas.width, canvas.height);
-    shownClip = null;   // resizing clears the canvas: draw the current frame again
+    shownClip = null; needsDraw = true;   // resizing clears the canvas: draw the current frame again
   };
   new ResizeObserver(size).observe(canvas);
 
   // one steady loop; a frame is uploaded only when the playing clip has moved on, or while blending
-  const draw = (now) => {
+  const draw = () => {
     const fading = fadeStart !== -1;
-    if (video.readyState >= 2 && (fading || video !== shownClip || video.currentTime !== shownTime)) {
-      shownClip = video; shownTime = video.currentTime;
+    const moved = !still && video.readyState >= 2 && (video !== shownClip || video.currentTime !== shownTime);
+    if (still ? fading || needsDraw : video.readyState >= 2 && (fading || moved || needsDraw)) {
+      needsDraw = false;
       if (fadeStart === -2) fadeStart = performance.now();   // the blend starts with the new clip's first frame
       const fade = fading ? Math.min(1, (performance.now() - fadeStart) / FADE) : 1;
       if (fade >= 1) fadeStart = -1;
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, backTex);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frontTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      gl.activeTexture(gl.TEXTURE0);
+      if (still) gl.bindTexture(gl.TEXTURE_2D, stillTex);
+      else {
+        shownClip = video; shownTime = video.currentTime;
+        gl.bindTexture(gl.TEXTURE_2D, frontTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+      }
       gl.uniform1f(fadeAt, fade);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -174,7 +193,7 @@ function figure(id, mirrored, startAt) {
   const onEnded = (e) => {
     if (e.target !== video) return;
     if (video === voice) {                   // she has finished speaking: back to her idle clips
-      voice.muted = true;
+      voice.muted = true; voice.pause();
       if (self.afterSpeech) { self.afterSpeech(); self.afterSpeech = null; }
       speaking = false;
       video = nextReady ? next : makeIdle();
@@ -223,7 +242,7 @@ function figure(id, mirrored, startAt) {
     };
     voice.addEventListener('timeupdate', watch);
     // keep the frame she is showing, and blend from it
-    [frontTex, backTex] = [backTex, frontTex];
+    prevTex = frontTex; frontTex = frontTex === texA ? texB : texA;
     fadeStart = -2;
     video = voice;
     old.pause();
@@ -235,7 +254,7 @@ function figure(id, mirrored, startAt) {
   // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
   let lastTime = -1, stuckFor = 0;
   setInterval(() => {
-    if (document.hidden || !video.src) return;
+    if (still || document.hidden || !video.src) return;
     if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
     stuckFor++;
     if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
@@ -244,9 +263,29 @@ function figure(id, mirrored, startAt) {
   }, 500);
 
   // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
-  function play() { video.play().catch(() => {}); }
+  function play() { if (!still) video.play().catch(() => {}); }
   for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); });
+
+  // While the page is in the background the browser slows it down and she would freeze mid-gesture:
+  // instead she settles into her neutral pose, and when the page is back she carries on from it.
+  function rest() {
+    if (still || !stillReady) return;
+    if (video === voice) onEnded({target: voice});   // a line cut short still does what it was for
+    still = true;
+    video.pause();
+    prevTex = frontTex; frontTex = frontTex === texA ? texB : texA;
+    fadeStart = performance.now();
+  }
+  function wake() {
+    if (!still) return;
+    still = false;
+    prevTex = stillTex; fadeStart = -2;
+    onEnded({target: video});   // a new clip from its start, which is the same neutral pose
+  }
+  const check = () => (document.hidden || !document.hasFocus() ? rest() : (wake(), play()));
+  addEventListener('blur', check);
+  addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
 }
 
 figure('servant', false, 0);
