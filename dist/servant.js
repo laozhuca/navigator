@@ -2,18 +2,17 @@
 // mirrored, so both face inward), far smaller than the creature. Each clip carries its own cut-out:
 // colour above, coverage below (white = her); a tiny WebGL pass joins the two.
 // Their idle clips all start and end on the same still, front-facing pose, so one can follow another at
-// random without a jump. Every clip is downloaded whole in the background (one at a time, so the creature's
-// model still loads first), and a figure only switches to a clip that is fully in memory with its first
-// frame decoded; until more arrive she repeats one she has.
+// random without a jump. A clip is fetched only when a figure is about to play it, but always whole, and she
+// only switches to it once it is fully in memory with its first frame decoded (until then she repeats the one
+// she has), so she never stalls mid-clip. Only the clips in use or next up are kept in memory, plus the two
+// spoken lines, so a click is answered at once.
 // They also keep the sound: click either one and she says "silence" (sound off) or "you may speak" (sound on).
 import {muted, setMuted} from './sound.js?v=6';
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
 const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
 const VOICE = {silence: './servant/silence.mp4?v=2', speak: './servant/speak.mp4?v=2'};
-const blobs = new Array(CLIPS).fill(null);       // object URLs of clips held in memory
 const voices = {silence: null, speak: null};
-const loaded = () => blobs.flatMap((u, i) => (u ? [i] : []));
 async function fetchUrl(url) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -23,16 +22,31 @@ async function fetchUrl(url) {
   }
   return null;
 }
-const fetchClip = async (i) => { if (!blobs[i]) blobs[i] = await fetchUrl(clipUrl(i)); };
-// the calm blinking clip first; then both spoken lines; then the rest in random order, one after another
-const order = [0, ...Array.from({length: CLIPS - 1}, (_, k) => k + 1).sort(() => Math.random() - 0.5)];
-const firstClip = fetchClip(0);
-const fetchRest = async () => {
-  for (const k of ['silence', 'speak']) voices[k] = voices[k] || await fetchUrl(VOICE[k]);
-  for (const i of order.slice(1)) await fetchClip(i);
-};
-if (document.readyState === 'complete') setTimeout(fetchRest, 1500);
-else addEventListener('load', () => setTimeout(fetchRest, 1500), {once: true});
+// clips held in memory: clip number -> object URL (a promise while it downloads)
+const cache = new Map();
+const MAX_CLIPS = 5;          // two figures, each playing one and holding the next, and one spare
+const figures = [];
+function getClip(i) {
+  if (!cache.has(i)) {
+    const p = fetchUrl(clipUrl(i)).then((url) => { if (!url) cache.delete(i); else cache.set(i, url); trim(); return url; });
+    cache.set(i, p);
+  }
+  return Promise.resolve(cache.get(i));
+}
+// let go of clips no figure is playing or about to play, oldest first
+function trim() {
+  const held = new Set(figures.flatMap((f) => f.holds()));
+  for (const [i, url] of cache) {
+    if (cache.size <= MAX_CLIPS) break;
+    if (held.has(i) || typeof url !== 'string') continue;
+    cache.delete(i); URL.revokeObjectURL(url);
+  }
+}
+const firstClip = getClip(0);
+// the spoken lines are small and wanted at once when clicked: fetch them as soon as the page has loaded
+const fetchVoices = async () => { for (const k of ['silence', 'speak']) voices[k] = voices[k] || await fetchUrl(VOICE[k]); };
+if (document.readyState === 'complete') setTimeout(fetchVoices, 1500);
+else addEventListener('load', () => setTimeout(fetchVoices, 1500), {once: true});
 
 // the neutral pose every clip starts and ends on, shown while the page is in the background
 const stillImage = new Image();
@@ -41,8 +55,7 @@ stillImage.src = './servant/still.jpg?v=1';
 const playing = new Set();    // clips either figure is showing now, so they don't mirror each other
 function pick(current) {
   // the calm blinking clip comes up about a third of the time; never the same clip twice running (once there is a choice)
-  const have = loaded().filter((i) => i !== current && !playing.has(i));
-  if (!have.length) return current;
+  const have = Array.from({length: CLIPS}, (_, i) => i).filter((i) => i !== current && !playing.has(i));
   const others = have.filter((i) => i !== 0);
   if (have.includes(0) && (Math.random() < 0.33 || !others.length)) return 0;
   return others[Math.floor(Math.random() * others.length)];
@@ -56,7 +69,6 @@ const makeVideo = () => {
 
 // The canvas is a little wider than she is (15% spare on each side); x and y here are in her own frame, 0..1.
 const SPAN_X = 1.3, PAD_X = 0.15;
-const figures = [];
 let speaking = false;
 
 function figure(id, mirrored, startAt) {
@@ -68,11 +80,14 @@ function figure(id, mirrored, startAt) {
   let video = makeVideo(), next = makeVideo();
   const voice = makeVideo();
   let nextClip = -1, nextReady = false;
-  // load a clip into the waiting player and decode its first frame, so the switch is instant
-  function prepareNext() {
+  // fetch the next clip whole, load it into the waiting player and decode its first frame, so the switch is instant
+  async function prepareNext() {
     nextClip = pick(current); nextReady = false;
     const v = next, clip = nextClip;
-    v.src = blobs[clip]; v.load();
+    const url = await getClip(clip);
+    if (v !== next || clip !== nextClip) return;   // superseded while it downloaded
+    if (!url) { nextClip = -1; return; }            // could not fetch it: she repeats hers and tries again next time
+    v.src = url; v.load();
     v.addEventListener('loadeddata', () => {
       if (v !== next || clip !== nextClip) return;
       // Safari decodes nothing until a video has played: play for an instant, then hold the first frame
@@ -80,7 +95,7 @@ function figure(id, mirrored, startAt) {
     }, {once: true});
   }
 
-  const self = {canvas, mirrored, hit, say};
+  const self = {canvas, mirrored, hit, say, holds: () => [current, nextClip]};
   figures.push(self);
 
   // is the point (in page pixels) on her? a cone from the top of her hood down to her shoulders
@@ -182,7 +197,8 @@ function figure(id, mirrored, startAt) {
     requestAnimationFrame(draw);
   };
   firstClip.then(() => {
-    video.src = blobs[0] || clipUrl(0);
+    video.src = cache.get(0) || clipUrl(0);
+    prepareNext();
     video.addEventListener('loadeddata', () => { video.currentTime = startAt; size(); draw(); play(); }, {once: true});
   });
 
@@ -196,7 +212,7 @@ function figure(id, mirrored, startAt) {
       video = nextReady ? next : makeIdle();
       if (video === next) { current = nextClip; playing.add(current); next = makeVideo(); next.addEventListener('ended', onEnded); }
       video.currentTime = 0; play();
-      if (loaded().length) prepareNext();
+      prepareNext();
       return;
     }
     if (nextReady) {
@@ -206,20 +222,19 @@ function figure(id, mirrored, startAt) {
       next = done;
     } else video.currentTime = 0;
     play();
-    if (loaded().length) prepareNext();
+    prepareNext();
   };
   // a fresh idle player on the clip she was last showing (used if nothing else is ready after she speaks)
   function makeIdle() {
     const v = makeVideo();
-    v.src = blobs[current] || blobs[0] || clipUrl(0);
+    const url = cache.get(current);
+    v.src = typeof url === 'string' ? url : clipUrl(current);
     v.addEventListener('ended', onEnded);
     return v;
   }
   video.addEventListener('ended', onEnded);
   next.addEventListener('ended', onEnded);
   voice.addEventListener('ended', onEnded);
-  // the first other clip to arrive is made ready behind the one playing
-  const waitForMore = setInterval(() => { if (!nextReady && loaded().some((i) => i !== current && !playing.has(i))) { prepareNext(); clearInterval(waitForMore); } }, 500);
 
   // she speaks one of her lines: blend from wherever she is into the spoken clip, with its sound on;
   // `after` runs once she has said it (at `doneAt` seconds into the clip, or when the clip ends)
