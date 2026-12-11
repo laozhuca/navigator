@@ -300,12 +300,12 @@ function bakeVessels(geo, image) {
 }
 
 // Turn the loaded model into the living creature: finer brain, vessels found, matt living skin.
-export function prepareCreature(root, uniforms) {
+export function prepareCreature(root, uniforms, {fine = true} = {}) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false;
     if (o.geometry.index && o.geometry.attributes.uv) {
-      o.geometry = refine(o.geometry, -0.12, 1);
+      if (fine) o.geometry = refine(o.geometry, -0.12, 1);   // left coarse on small screens
       if (o.material.map?.image) bakeVessels(o.geometry, o.material.map.image);
     }
     // living skin, soft and matt
