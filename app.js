@@ -1,8 +1,8 @@
 import './frame.js?v=6';
-import './servant.js?v=11';
+import './servant.js?v=12';
 import {createScene} from './scene.js?v=26';
 import * as sand from './sand.js?v=21';
-import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant, muted, setMuted} from './sound.js?v=6';
+import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant} from './sound.js?v=6';
 
 const input = document.querySelector('#prompt');
 const reply = document.querySelector('#reply');
@@ -45,17 +45,7 @@ function doneLoading(error) {
 // ---------- sound ----------
 // (iPhone counts a finished tap, touchend or click, as the gesture that allows sound, not the touch starting)
 for (const event of ['keydown', 'pointerdown', 'touchend', 'click']) document.addEventListener(event, () => { unlockSound(); startAmbience(); }, {passive: true});
-const soundButton = document.querySelector('#sound');
-function showSound() {
-  soundButton.setAttribute('aria-pressed', String(!muted));
-  soundButton.title = muted ? 'Sound off' : 'Sound on';
-}
-soundButton.addEventListener('click', () => {
-  setMuted(!muted);
-  showSound();
-  if (!matchMedia('(pointer: coarse)').matches) focusPrompt();
-});
-showSound();
+// sound on or off: click either veiled figure (servant.js)
 
 // ---------- the prompt, with its own block cursor ----------
 function positionCursor() {
