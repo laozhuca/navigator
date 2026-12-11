@@ -205,8 +205,9 @@ function figure(id, mirrored, startAt) {
   // the first other clip to arrive is made ready behind the one playing
   const waitForMore = setInterval(() => { if (!nextReady && loaded().some((i) => i !== current && !playing.has(i))) { prepareNext(); clearInterval(waitForMore); } }, 500);
 
-  // she speaks one of her lines: blend from wherever she is into the spoken clip, with its sound on
-  function say(line, after) {
+  // she speaks one of her lines: blend from wherever she is into the spoken clip, with its sound on;
+  // `after` runs once she has said it (at `doneAt` seconds into the clip, or when the clip ends)
+  function say(line, after, doneAt = Infinity) {
     const url = voices[line];
     if (!url) return false;
     speaking = true;
@@ -215,6 +216,12 @@ function figure(id, mirrored, startAt) {
     voice.src = url;
     voice.muted = false;
     voice.currentTime = 0;
+    const watch = () => {
+      if (voice.currentTime < doneAt || !self.afterSpeech) return;
+      voice.removeEventListener('timeupdate', watch);
+      self.afterSpeech(); self.afterSpeech = null;
+    };
+    voice.addEventListener('timeupdate', watch);
     // keep the frame she is showing, and blend from it
     [frontTex, backTex] = [backTex, frontTex];
     fadeStart = -2;
@@ -252,7 +259,7 @@ addEventListener('click', (e) => {
   const f = over(e);
   if (!f || speaking) return;
   if (!muted) {
-    if (f.say('silence')) setMuted(true);              // the room falls quiet as she speaks
+    f.say('silence', () => setMuted(true), 2.9);       // the room falls quiet once she has said it
   } else {
     f.say('speak', () => setMuted(false));             // the sound comes back once she has said it
   }
