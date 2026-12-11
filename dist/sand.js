@@ -21,14 +21,14 @@ document.body.append(canvas);
 const ctx = canvas.getContext('2d');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-// Small screens (iPhone, iPad, or under 1400 points across) draw the sand and glyphs at normal
-// resolution instead of the screen's double one, and work their glow out at a quarter size, not half.
+// Small screens (iPhone, iPad, or under 1400 points across) work the glyphs' glow out at a
+// quarter size, not half (it is soft anyway); the glyphs themselves stay sharp.
 const SMALL = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
   || Math.max(screen.width, screen.height) < 1400;
 const GS = SMALL ? 4 : 2;   // how much smaller the glow is worked out
 let dpr = 1, width = 0, height = 0, running = false, last = 0;
 function resize() {
-  dpr = SMALL ? 1 : Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(devicePixelRatio || 1, 2);   // glyphs and the gold answer stay sharp everywhere
   width = innerWidth;
   height = innerHeight;
   canvas.width = Math.round(width * dpr);
