@@ -15,7 +15,8 @@ body { margin: 0; }
 main { position: fixed; inset: 0; z-index: 3; pointer-events: none; padding: calc(var(--ot, 0px) + 14px) calc(var(--or, 0px) + clamp(12px, 2vw, 30px)) calc(var(--ob, 0px) + 14px) calc(var(--ol, 0px) + clamp(12px, 2vw, 30px)); }
 
 /* The stone frame around the window (frame.js): over the water, under the figure, the words and the sand. */
-#frame { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
+#frame { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none;
+  filter: brightness(.16); }   /* the concrete sits in near darkness */
 
 /* The prompt sits at the top, as plain text with a soft block cursor. */
 form { position: relative; overflow: hidden; pointer-events: auto; margin-right: 34px; }
