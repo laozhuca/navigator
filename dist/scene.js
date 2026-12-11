@@ -15,6 +15,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=1';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.46;      // fog density: thicker than the swim test, as asked
@@ -136,162 +137,8 @@ export function createScene(canvas, onProgress = () => {}) {
     scene.add(s); clouds.push(s);
   }
 
-  // ---------- creature shader ----------
-  const uniforms = {uTime: {value: 0}, uStrokeT: {value: 0}, uStroke: {value: 1}, uHeadYaw: {value: 0}, uHeadPitch: {value: 0},
-    uBlink: {value: 0}, uSniff: {value: 0}, uGlow: {value: 2.2}};
-  // Meshy built the head facing ~14° one way and the body ~20° the other.
-  // The shader untwists it: torso turns +17°, head -17°.
-  const NECK_TWIST = 0.591, MODEL_YAW = 0.05;
-  const F = new THREE.Vector3(-0.34, 0, 0.94).normalize();
-  const SIDE = new THREE.Vector3(0, 1, 0).cross(F).normalize();
-  // Dog-paddle: arms alternate, legs alternate a quarter beat behind. hip, foot, phase, amplitude, radius.
-  const LIMBS = [
-    {hip: [0.37, -0.40, 0.14], foot: [0.38, -0.65, 0.11], ph: 0.0, amp: 0.70, r: 0.085},
-    {hip: [-0.21, -0.42, -0.22], foot: [-0.23, -0.63, -0.27], ph: Math.PI, amp: 0.70, r: 0.085},
-    {hip: [0.41, -0.46, -0.33], foot: [0.47, -0.75, -0.46], ph: Math.PI * 1.5, amp: 0.55, r: 0.095},
-    {hip: [0.03, -0.49, -0.53], foot: [0.08, -0.75, -0.60], ph: Math.PI * 0.5, amp: 0.55, r: 0.095}
-  ];
-  const v3 = a => `vec3(${a.map(x => x.toFixed(4)).join(',')})`;
-
-  function patchMaterial(mat) {
-    mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, uniforms);
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-          uniform float uBlink; uniform float uGlow; uniform float uTime; varying float vEye; varying vec3 vSkin;
-          // skin detail, fixed to the body (its rest shape), so it never swims over the surface
-          float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-          float vnoise(vec3 x) {
-            vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
-                       mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
-          }
-          float veins(vec3 p) {   // thin branching ridges
-            float a = 1.0 - abs(vnoise(p * 9.0) * 2.0 - 1.0), b = 1.0 - abs(vnoise(p * 19.0 + 3.1) * 2.0 - 1.0);
-            float c = 1.0 - abs(vnoise(p * 41.0 + 7.7) * 2.0 - 1.0);   // and the finest capillaries
-            return pow(a, 14.0) * 0.8 + pow(b, 18.0) * 0.5 + pow(c, 24.0) * 0.35;
-          }
-          // a slow heartbeat, lub-dub, its wave running up the body into the brain
-          float pump(vec3 p) {
-            float ph = fract(uTime * 0.8 - dot(p, vec3(0.0, 1.0, 0.35)) * 0.55);
-            return exp(-pow((ph - 0.06) / 0.035, 2.0)) + 0.55 * exp(-pow((ph - 0.25) / 0.05, 2.0));
-          }
-          float skinHeight(vec3 p, float fade) {
-            float wrinkle = vnoise(p * vec3(34.0, 90.0, 34.0)) * 0.6 + vnoise(p * 60.0) * 0.4;   // fine creases, running across
-            float pores = vnoise(p * 210.0);
-            return wrinkle * 0.55 + (1.0 - smoothstep(0.22, 0.5, pores)) * -0.36 * fade + veins(p) * 0.35;
-          }`)
-        .replace('#include <map_fragment>', `#include <map_fragment>
-          float skinVessel, skinPump;
-          {   // vessels seen under the skin: the painted red ones (the most strongly red parts) turn blue-green
-            vec3 sc = sqrt(diffuseColor.rgb);
-            float redness = (sc.r - max(sc.g, sc.b)) / max(sc.r, 1e-3);
-            // they pump: strongest over the brain, each beat swelling them wider, darker and fuller
-            skinPump = pump(vSkin) * mix(0.3, 1.0, smoothstep(-0.05, 0.3, vSkin.y));
-            float vessel = smoothstep(0.36 - 0.12 * skinPump, 0.62 - 0.12 * skinPump, redness);
-            skinVessel = vessel;
-            float vl = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-            vec3 blood = vl * vec3(0.5, 0.85, 1.15) * (1.0 - 0.6 * skinPump);
-            diffuseColor.rgb = mix(diffuseColor.rgb, blood, vessel * (0.8 + 0.2 * skinPump));   // seen through skin: muted, blue-green
-          }
-          float skinVein = veins(vSkin) * (1.0 + 1.2 * skinPump);
-          float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
-          diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          {
-            float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
-            float fade = 1.0 - smoothstep(0.35, 1.2, fw);           // pores only where they are big enough to see
-            float hgt = (skinHeight(vSkin, fade) + skinVessel * (0.35 + 1.5 * skinPump)) * 0.0045;   // vessels stand up from the skin, swelling with each beat
-            vec3 pos = -vViewPosition, dpdx = dFdx(pos), dpdy = dFdy(pos);
-            float hx = dFdx(hgt), hy = dFdy(hgt);
-            vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
-            float det = dot(dpdx, r1);
-            vec3 grad = sign(det) * (hx * r1 + hy * r2);
-            normal = normalize(abs(det) * normal - grad);
-          }`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          float lum = dot(diffuseColor.rgb, vec3(0.333));
-          float notRed = 1.0 - smoothstep(0.02, 0.12, diffuseColor.r - diffuseColor.b);
-          float eyeGlow = vEye * (1.0 - smoothstep(0.10, 0.32, lum)) * notRed * (1.0 - uBlink);
-          totalEmissiveRadiance += vec3(0.08, 0.45, 1.0) * eyeGlow * uGlow;
-          // light passing through flesh: a warm red glow where the surface turns away from the eye,
-          // and deeper red in the folds
-          float facing = saturate(dot(normal, normalize(vViewPosition)));
-          float rimSSS = pow(1.0 - facing, 2.5);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 0.3, 0.22) * (rimSSS * 0.48 + 0.04) * (1.0 - vEye);`);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>
-          uniform float uTime; uniform float uStrokeT; uniform float uStroke;
-          uniform float uHeadYaw; uniform float uHeadPitch; uniform float uBlink; uniform float uSniff;
-          varying float vEye; varying vec3 vSkin;
-          const vec3 F = ${v3(F.toArray())};
-          const vec3 SIDE = ${v3(SIDE.toArray())};
-          const vec3 PIVOT = vec3(0.10, -0.25, -0.05);
-          const vec3 EYE_R = vec3(0.473, -0.043, 0.578);
-          const vec3 EYE_L = vec3(-0.374, -0.040, 0.789);
-          const vec3 NOSE = vec3(0.040, -0.170, 0.940);
-          const vec3 HSIDE = vec3(0.970, 0.0, -0.242);
-          vec3 rotAxis(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
-          void limb(inout vec3 p, inout vec3 n, vec3 hip, vec3 foot, float ph, float amp, float rad){
-            vec3 seg = foot - hip; float L = length(seg); vec3 dir = seg / L;
-            float t = dot(p - hip, dir) / L;
-            float d = length(p - (hip + dir * clamp(t, 0.0, 1.0) * L));
-            float r = rad * mix(1.0, 2.0, smoothstep(0.55, 0.95, t));
-            float mask = (1.0 - smoothstep(r, r * 1.5, d)) * smoothstep(-0.05, 0.25, t);
-            if (mask <= 0.0) return;
-            float ph2 = uStrokeT + ph;
-            float flex = uStroke * 0.45 * max(0.0, cos(ph2)) * mask * smoothstep(0.60, 0.75, t);
-            vec3 wrist = hip + seg * 0.70;
-            p = wrist + rotAxis(p - wrist, SIDE, flex); n = rotAxis(n, SIDE, flex);
-            float ang = -uStroke * amp * sin(ph2) * mask;
-            p = hip + rotAxis(p - hip, SIDE, ang); n = rotAxis(n, SIDE, ang);
-          }
-          float headW(vec3 p){ return smoothstep(-0.02, 0.22, 0.466 * (p.z - 0.35) + 0.885 * (p.y + 0.45)); }
-          void blinkEye(inout vec3 p, vec3 p0, vec3 c){
-            vec3 d = p0 - c;
-            float m = 1.0 - smoothstep(0.6, 1.0, length(d / vec3(0.11, 0.085, 0.11)));
-            p.y = c.y + (p.y - c.y) * (1.0 - 0.92 * uBlink * m);
-            p += normalize(d + 1e-4) * 0.006 * uBlink * m;
-          }
-          void sniff(inout vec3 p, vec3 p0){
-            float m = (1.0 - smoothstep(0.08, 0.22, length(p0 - NOSE))) * smoothstep(0.60, 0.80, p0.z);
-            p.y += 0.018 * uSniff * m;
-            p.z += 0.010 * uSniff * m;
-            for (int i = 0; i < 2; i++) {
-              vec3 nc = NOSE + HSIDE * (i == 0 ? 0.055 : -0.055) + vec3(0.0, -0.02, -0.01);
-              vec3 d = p0 - nc; float fm = 1.0 - smoothstep(0.02, 0.06, length(d));
-              p += vec3(d.x, d.y, 0.0) * 0.45 * uSniff * fm;
-            }
-          }
-          void swim(inout vec3 p, inout vec3 n){
-            vec3 p0 = p;
-            vEye = max(1.0 - smoothstep(0.5, 1.0, length((p0 - EYE_R) / vec3(0.09, 0.05, 0.09))),
-                       1.0 - smoothstep(0.5, 1.0, length((p0 - EYE_L) / vec3(0.09, 0.05, 0.09))));
-            ${LIMBS.map(l => `limb(p, n, ${v3(l.hip)}, ${v3(l.foot)}, ${l.ph.toFixed(4)}, ${l.amp.toFixed(3)}, ${l.r.toFixed(3)});`).join('\n            ')}
-            blinkEye(p, p0, EYE_R); blinkEye(p, p0, EYE_L);
-            sniff(p, p0);
-            float w = headW(p0);
-            float yaw = mix(${(NECK_TWIST / 2).toFixed(4)}, ${(-NECK_TWIST / 2).toFixed(4)} + uHeadYaw, w);
-            vec3 up = vec3(0.0, 1.0, 0.0);
-            p = PIVOT + rotAxis(p - PIVOT, up, yaw); n = rotAxis(n, up, yaw);
-            vec3 side = rotAxis(vec3(1.0, 0.0, 0.0), up, yaw);
-            p = PIVOT + rotAxis(p - PIVOT, side, uHeadPitch * w); n = rotAxis(n, side, uHeadPitch * w);
-            float s = dot(p0.xz, F.xz);
-            float rear = smoothstep(-0.1, -0.95, s) * (1.0 - w);
-            p += SIDE * sin(uStrokeT * 0.5 - s * 3.0) * 0.045 * rear * rear;
-            p.y += sin(uStrokeT * 0.5 - s * 3.0 + 1.3) * 0.02 * rear;
-            float head = smoothstep(-0.05, 0.35, p0.y) * w;
-            p += (p0 - vec3(0.0, 0.25, 0.25)) * head * 0.02 * sin(uTime * 1.1);
-          }`)
-        .replace('#include <beginnormal_vertex>', `vec3 swP = position; vec3 objectNormal = normal; vSkin = position; swim(swP, objectNormal);
-          #ifdef USE_TANGENT
-            vec3 objectTangent = vec3(tangent.xyz);
-          #endif`)
-        .replace('#include <begin_vertex>', 'vec3 transformed = swP;');
-    };
-    mat.needsUpdate = true;
-  }
+  // ---------- creature ----------
+  const uniforms = makeUniforms();
 
   // Each eye carries a small blue light that follows the head.
   const PIVOT = new THREE.Vector3(0.10, -0.25, -0.05);
@@ -316,21 +163,7 @@ export function createScene(canvas, onProgress = () => {}) {
 
   const ready = new Promise((resolve, reject) => {
     new GLTFLoader().load(new URL('./creature.glb', import.meta.url).href, gltf => {
-      gltf.scene.traverse(o => {
-        if (!o.isMesh) return;
-        o.frustumCulled = false;
-        // living skin, soft and matt
-        const m = o.material.isMeshPhysicalMaterial ? o.material : Object.assign(new THREE.MeshPhysicalMaterial(), {
-          map: o.material.map, normalMap: o.material.normalMap, normalScale: o.material.normalScale, color: o.material.color,
-          aoMap: o.material.aoMap, side: o.material.side});
-        o.material = m;
-        m.roughnessMap = null; m.metalnessMap = null;
-        m.roughness = 0.95; m.metalness = 0;   // a matt, velvety finish
-        m.specularIntensity = 0.15;
-        m.clearcoat = 0;
-        m.sheen = 0.25; m.sheenRoughness = 1.0; m.sheenColor = new THREE.Color(0xffc8c0);
-        patchMaterial(m);
-      });
+      prepareCreature(gltf.scene, uniforms);
       for (let i = 0; i < 2; i++) {
         const l = new THREE.PointLight(0x2f8cff, 0, 0.9, 2);
         gltf.scene.add(l); eyeLights.push(l);
