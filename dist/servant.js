@@ -105,13 +105,10 @@ function figure(id, mirrored, startAt) {
       float a = inside * smoothstep(.06, .94, texture2D(t, vec2(f.x, .5 + f.y * .499)).g);
       vec3 c = texture2D(t, vec2(clamp(f.x, 0., 1.), f.y * .5)).rgb;
       c *= vec3(1., .96, .9);   // the same warm light as the room
-      // she stands almost in darkness; one soft spotlight falls across her eyes
-      vec2 d = (f - vec2(.54, .42)) / vec2(.19, .07);
-      float spot = exp(-1.4 * dot(d, d));
-      // and a bigger, softer, dimmer pool of light over her body
+      // she stands almost in darkness, in one big, soft, dim pool of light over her body
       vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
       float body = exp(-1.2 * dot(b, b));
-      c *= .1 + 1.15 * spot + .38 * body;
+      c *= .1 + .38 * body;
       return vec4(c * a, a);
     }
     void main() {
