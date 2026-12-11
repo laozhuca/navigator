@@ -67,19 +67,33 @@ if (gl) {
     'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision mediump float;
     varying vec2 uv; uniform sampler2D clip;
+    // the canvas is bigger than she is: 15% spare on each side and 25% above, room for her shadow
+    const vec2 SPAN = vec2(1.3, 1.25), PAD = vec2(.15, .25);
+    float coverage(vec2 f) {           // her cut-out at figure coordinates f, nothing outside her frame
+      float inside = step(0., f.x) * step(f.x, 1.) * step(0., f.y) * step(f.y, 1.);
+      return inside * smoothstep(.06, .94, texture2D(clip, vec2(f.x, .5 + clamp(f.y, 0., 1.) * .499)).g);
+    }
     void main() {
-      vec3 c = texture2D(clip, vec2(uv.x, uv.y * .5)).rgb;
-      float a = texture2D(clip, vec2(uv.x, .5 + uv.y * .5)).g;
-      a = smoothstep(.06, .94, a);
+      vec2 f = uv * SPAN - PAD;
+      float a = coverage(f);
+      vec3 c = texture2D(clip, vec2(clamp(f.x, 0., 1.), clamp(f.y, 0., 1.) * .5)).rgb;
       c *= vec3(1., .96, .9);   // the same warm light as the room
       // she stands almost in darkness; one soft spotlight falls across her eyes
-      vec2 d = (uv - vec2(.54, .42)) / vec2(.19, .07);
+      vec2 d = (f - vec2(.54, .42)) / vec2(.19, .07);
       float spot = exp(-1.4 * dot(d, d));
       // and a bigger, softer, dimmer pool of light over her body
-      vec2 b = (uv - vec2(.52, .74)) / vec2(.42, .36);
+      vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
       float body = exp(-1.2 * dot(b, b));
       c *= .1 + 1.15 * spot + .38 * body;
-      gl_FragColor = vec4(c * a, a);
+      // her shadow on the wall behind: a little larger, thrown up and to the right, soft at the edges
+      vec2 sf = (f - vec2(.5, 1.) - vec2(.09, -.07)) / 1.08 + vec2(.5, 1.);
+      float sh = 0.;
+      for (int i = 0; i < 12; i++) {
+        float ang = float(i) * 2.39996, rad = .028 * sqrt((float(i) + .5) / 12.);
+        sh += coverage(sf + rad * vec2(cos(ang), sin(ang)));
+      }
+      sh = sh / 12. * .82;
+      gl_FragColor = vec4(c * a, a + sh * (1. - a));
     }`));
   gl.linkProgram(program);
   gl.useProgram(program);
