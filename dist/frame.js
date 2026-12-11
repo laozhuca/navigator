@@ -339,6 +339,59 @@ function draw(f) {
   poly(backHole); ctx.strokeStyle = 'rgba(14, 12, 10, .55)'; ctx.stroke();
   ctx.beginPath(); ctx.moveTo(lean, 0); ctx.lineTo(0, h); ctx.moveTo(w - lean, 0); ctx.lineTo(w, h);
   ctx.strokeStyle = 'rgba(16, 14, 12, .6)'; ctx.stroke();
+  downlights(f);
+}
+
+// ---------- lighting: the concrete sits in near darkness, washed here and there by downlights ----------
+const lightCanvas = document.createElement('canvas');
+const lc = lightCanvas.getContext('2d');
+function downlights(f) {
+  const {w, h, top, bottom, front: F} = f;
+  lightCanvas.width = canvas.width; lightCanvas.height = canvas.height;
+  lc.setTransform(ctx.getTransform());
+  lc.globalCompositeOperation = 'source-over';
+  lc.fillStyle = 'rgb(41, 41, 41)';                 // darkness: 16% of the concrete's own light
+  lc.fillRect(0, 0, w, h);
+  lc.globalCompositeOperation = 'lighter';
+  // a downlight just above the edge at x: a hot spot at the top, fading down in a soft, narrow cone
+  const cone = (x, y, length, width, strength) => {
+    lc.save();
+    lc.translate(x, y);
+    lc.scale(width / length, 1);
+    // centred a little above the edge, so the lit patch ends in the rounded scallop a real downlight throws
+    const g = lc.createRadialGradient(0, -length * 0.15, length * 0.05, 0, -length * 0.15, length);
+    const c = (a) => `rgba(255, 226, 184, ${(a * strength).toFixed(3)})`;
+    g.addColorStop(0, c(1)); g.addColorStop(0.3, c(0.75)); g.addColorStop(0.6, c(0.4));
+    g.addColorStop(0.82, c(0.12)); g.addColorStop(1, c(0));
+    lc.fillStyle = g;
+    lc.fillRect(-length, -length * 0.2, length * 2, length * 1.4);
+    lc.restore();
+  };
+  // the side posts: one long wash down each
+  const post = F.tl[0];
+  cone(post * 0.5, 0, h * 0.62, post * 1.1, 1);
+  cone(w - post * 0.5, 0, h * 0.62, post * 1.1, 1);
+  // the top beam: a row of short scallops between them
+  const n = Math.max(3, Math.round(w / 300));
+  for (let i = 0; i < n; i++) {
+    const x = post + (w - 2 * post) * (i + 0.5) / n;
+    cone(x, 0, top * 1.9, top * 0.85, 0.8);
+  }
+  // the sill: a few faint pools from lights above it (none in the corner where the figure stands)
+  const m = Math.max(2, Math.round(w / 420));
+  for (let i = 0; i < m; i++) {
+    const x = post + (w * 0.72 - post) * (i + 0.5) / m;
+    cone(x, F.bl[1], bottom * 1.6, bottom * 0.9, 0.55);
+  }
+  // keep the light only on the concrete, then shade the concrete by it
+  lc.setTransform(1, 0, 0, 1, 0, 0);
+  lc.globalCompositeOperation = 'destination-in';
+  lc.drawImage(canvas, 0, 0);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(lightCanvas, 0, 0);
+  ctx.restore();
 }
 
 function layout() {
