@@ -99,7 +99,9 @@ export function createScene(canvas, onProgress = () => {}) {
     return texture;
   })();
   // same density of specks as the swim test: 5000 in a 16 x 8 x 16 block
-  const N = 5000, pp = new Float32Array(N * 3);
+  // (fewer on iPhone and iPad, to spare their battery and keep them smooth)
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const N = apple ? 2000 : 5000, pp = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pp[i * 3] = (Math.random() - .5) * 16; pp[i * 3 + 1] = (Math.random() - .5) * 8; pp[i * 3 + 2] = 4 - Math.random() * 16; }
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
