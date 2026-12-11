@@ -28,10 +28,10 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 .busy #cursor { visibility: hidden; }
 
 /* The small veiled figure (servant.js): outside the tank, in front of the frame's lower right corner. */
-/* Her canvas reaches past her (15% each side, 25% above) to hold the shadow she casts on the wall. */
+/* Her canvas reaches past her (15% each side) to hold the shadow she casts on the wall. */
 #servant { --fig: clamp(132px, min(36vh, 50.4vw), 360px);   /* her own height */
   position: fixed; z-index: 2; pointer-events: none;
-  height: calc(var(--fig) * 1.25); width: calc(var(--fig) * 464 / 486 * 1.3);
+  height: var(--fig); width: calc(var(--fig) * 464 / 486 * 1.3);
   right: calc(clamp(8px, 5vw, 90px) - var(--fig) * 464 / 486 * .15); bottom: 0;
   opacity: 0; transition: opacity 2.5s ease; }
 #servant.shown { opacity: 1; }

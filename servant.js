@@ -67,8 +67,8 @@ if (gl) {
     'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision mediump float;
     varying vec2 uv; uniform sampler2D clip;
-    // the canvas is bigger than she is: 15% spare on each side and 25% above, room for her shadow
-    const vec2 SPAN = vec2(1.3, 1.25), PAD = vec2(.15, .25);
+    // the canvas is wider than she is: 15% spare on each side, room for her shadow
+    const vec2 SPAN = vec2(1.3, 1.), PAD = vec2(.15, 0.);
     float coverage(vec2 f) {           // her cut-out at figure coordinates f, nothing outside her frame
       float inside = step(0., f.x) * step(f.x, 1.) * step(0., f.y) * step(f.y, 1.);
       return inside * smoothstep(.06, .94, texture2D(clip, vec2(f.x, .5 + clamp(f.y, 0., 1.) * .499)).g);
@@ -85,8 +85,8 @@ if (gl) {
       vec2 b = (f - vec2(.52, .74)) / vec2(.42, .36);
       float body = exp(-1.2 * dot(b, b));
       c *= .1 + 1.15 * spot + .38 * body;
-      // her shadow on the wall behind: a little larger, thrown up and to the right, soft at the edges
-      vec2 sf = (f - vec2(.5, 1.) - vec2(.09, -.07)) / 1.08 + vec2(.5, 1.);
+      // her shadow on the wall behind: thrown to the right, a touch lower than her, never taller; soft at the edges
+      vec2 sf = f - vec2(.09, .03);
       float sh = 0.;
       for (int i = 0; i < 12; i++) {
         float ang = float(i) * 2.39996, rad = .028 * sqrt((float(i) + .5) / 12.);
