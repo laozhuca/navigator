@@ -15,7 +15,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=3';
+import {makeUniforms, prepareCreature, NECK_TWIST, MODEL_YAW} from './creature.js?v=4';
 
 // Water, light and creature exactly as in the swim test.
 const MURK = 0.46;      // fog density: thicker than the swim test, as asked
@@ -179,7 +179,7 @@ export function createScene(canvas, onProgress = () => {}) {
 
   const ready = new Promise((resolve, reject) => {
     new GLTFLoader().load(new URL(MODEL, import.meta.url).href, gltf => {
-      prepareCreature(gltf.scene, uniforms, {fine: !SMALL});
+      prepareCreature(gltf.scene, uniforms, {fine: !SMALL, lite: apple});   // iPhone and iPad: the simpler skin
       gltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
       for (let i = 0; i < 2; i++) {
         const l = new THREE.PointLight(0x2f8cff, 0, 0.9, 2);

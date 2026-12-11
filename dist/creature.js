@@ -28,7 +28,11 @@ const LIMBS = [
 ];
 const v3 = a => `vec3(${a.map(x => x.toFixed(4)).join(',')})`;
 
-export function patchMaterial(mat, uniforms) {
+// lite (iPhone and iPad): the skin's colour, vessels and glow are kept, but the fine per-pixel
+// bumps (creases, pores, raised vessels) and the faint veins are left out: they are worked out
+// for every pixel the creature covers, the most costly part of drawing it up close.
+export function patchMaterial(mat, uniforms, {lite = false} = {}) {
+  mat.customProgramCacheKey = () => lite ? 'creature-lite' : 'creature';
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uniforms);
     sh.fragmentShader = sh.fragmentShader
@@ -69,12 +73,12 @@ export function patchMaterial(mat, uniforms) {
           vec3 blood = vl * vec3(0.5, 0.85, 1.15) * (1.0 - 0.2 * skinPump);
           diffuseColor.rgb = mix(diffuseColor.rgb, blood, vessel * 0.85);   // seen through skin: muted, blue-green
         }
-        float skinVein = veins(vSkin) * (1.0 + 0.5 * skinPump);
-        float skinMottle = vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4;
+        float skinVein = ${lite ? '0.0' : 'veins(vSkin) * (1.0 + 0.5 * skinPump)'};
+        float skinMottle = ${lite ? 'vnoise(vSkin * 9.0)' : 'vnoise(vSkin * 7.0) * 0.6 + vnoise(vSkin * 23.0) * 0.4'};
         diffuseColor.rgb *= mix(0.86, 1.12, skinMottle);                                  // blotchy, uneven flesh
         diffuseColor.rgb *= mix(vec3(1.12, 0.93, 0.6), vec3(1.0), skinVessel * 0.85);    // warm flesh: more red and yellow, less pink (vessels keep their blue-green)
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.7, 0.8), skinVein * 0.45);   // faint blue-green veins under the skin`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      .replace('#include <normal_fragment_maps>', lite ? '#include <normal_fragment_maps>' : `#include <normal_fragment_maps>
         {
           float freq = 210.0, fw = length(fwidth(vSkin)) * freq;
           float fade = 1.0 - smoothstep(0.35, 1.2, fw);           // pores only where they are big enough to see
@@ -300,7 +304,7 @@ function bakeVessels(geo, image) {
 }
 
 // Turn the loaded model into the living creature: finer brain, vessels found, matt living skin.
-export function prepareCreature(root, uniforms, {fine = true} = {}) {
+export function prepareCreature(root, uniforms, {fine = true, lite = false} = {}) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false;
@@ -309,15 +313,19 @@ export function prepareCreature(root, uniforms, {fine = true} = {}) {
       if (o.material.map?.image) bakeVessels(o.geometry, o.material.map.image);
     }
     // living skin, soft and matt
-    const m = o.material.isMeshPhysicalMaterial ? o.material : Object.assign(new THREE.MeshPhysicalMaterial(), {
+    // (lite: a plain standard material, without the physical one's soft sheen)
+    const m = !lite && o.material.isMeshPhysicalMaterial ? o.material : Object.assign(new (lite ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial)(), {
       map: o.material.map, normalMap: o.material.normalMap, normalScale: o.material.normalScale, color: o.material.color,
       aoMap: o.material.aoMap, side: o.material.side});
     o.material = m;
     m.roughnessMap = null; m.metalnessMap = null;
     m.roughness = 0.95; m.metalness = 0;   // a matt, velvety finish
-    m.specularIntensity = 0.15;
-    m.clearcoat = 0;
-    m.sheen = 0.25; m.sheenRoughness = 1.0; m.sheenColor = new THREE.Color(0xffc8c0);
-    patchMaterial(m, uniforms);
+    if (lite) m.side = THREE.FrontSide;   // only the faces turned towards the eye: the back of the body is never seen
+    if (!lite) {
+      m.specularIntensity = 0.15;
+      m.clearcoat = 0;
+      m.sheen = 0.25; m.sheenRoughness = 1.0; m.sheenColor = new THREE.Color(0xffc8c0);
+    }
+    patchMaterial(m, uniforms, {lite});
   });
 }
