@@ -1,7 +1,7 @@
 import './frame.js?v=6';
 import './servant.js?v=17';
-import {createScene} from './scene.js?v=35';
-import * as sand from './sand.js?v=21';
+import {createScene} from './scene.js?v=36';
+import * as sand from './sand.js?v=22';
 import {startAmbience, approachSound, leaveSound, unlockSound, planChant, stopChant} from './sound.js?v=6';
 
 const input = document.querySelector('#prompt');
