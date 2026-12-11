@@ -2,7 +2,9 @@
 // far smaller than the creature. Her clip carries its own cut-out: colour above, coverage below (white = her);
 // a tiny WebGL pass joins the two.
 // She has a set of short clips that all start and end on the same still, front-facing pose,
-// so one can follow another at random without a jump. The next clip is always loaded ahead.
+// so one can follow another at random without a jump. Every clip is downloaded whole in the background
+// (one at a time, so the creature's model still loads first), and she only ever switches to a clip that
+// is fully in memory with its first frame decoded; until more arrive she repeats one she has.
 
 const canvas = document.createElement('canvas');
 canvas.id = 'servant';
@@ -11,12 +13,31 @@ document.body.append(canvas);
 
 const CLIPS = 23;            // servant/s00.mp4 (blinks only, calm) .. s22.mp4 (head turns, glances, veil)
 const clipUrl = (i) => `./servant/s${String(i).padStart(2, '0')}.mp4?v=2`;
-let last = -1;
+const blobs = new Array(CLIPS).fill(null);       // object URLs of clips held in memory
+const loaded = () => blobs.flatMap((u, i) => (u ? [i] : []));
+async function fetchClip(i) {
+  for (let attempt = 0; attempt < 3 && !blobs[i]; attempt++) {
+    try {
+      const r = await fetch(clipUrl(i));
+      if (r.ok) blobs[i] = URL.createObjectURL(await r.blob());
+    } catch (e) { await new Promise((ok) => setTimeout(ok, 2000)); }
+  }
+}
+// the calm blinking clip first, then the rest in random order, one after another
+const order = [0, ...Array.from({length: CLIPS - 1}, (_, k) => k + 1).sort(() => Math.random() - 0.5)];
+const firstClip = fetchClip(0);
+const fetchRest = async () => { for (const i of order.slice(1)) await fetchClip(i); };
+if (document.readyState === 'complete') setTimeout(fetchRest, 1500);
+else addEventListener('load', () => setTimeout(fetchRest, 1500), {once: true});
+
+let current = 0;
 function pick() {
-  // the calm blinking clip comes up about a third of the time; never the same clip twice running
-  let i;
-  do { i = Math.random() < 0.33 ? 0 : 1 + Math.floor(Math.random() * (CLIPS - 1)); } while (i === last);
-  return (last = i);
+  // the calm blinking clip comes up about a third of the time; never the same clip twice running (once there is a choice)
+  const have = loaded().filter((i) => i !== current);
+  if (!have.length) return current;
+  const others = have.filter((i) => i !== 0);
+  if (have.includes(0) && (Math.random() < 0.33 || !others.length)) return 0;
+  return others[Math.floor(Math.random() * others.length)];
 }
 const makeVideo = () => {
   const v = document.createElement('video');
@@ -25,9 +46,18 @@ const makeVideo = () => {
   return v;
 };
 let video = makeVideo(), next = makeVideo();
-video.src = clipUrl(pick());
-video.autoplay = true;
-next.src = clipUrl(pick());
+let nextClip = -1, nextReady = false;
+// load a clip into the waiting player and decode its first frame, so the switch is instant
+function prepareNext() {
+  nextClip = pick(); nextReady = false;
+  const v = next, clip = nextClip;
+  v.src = blobs[clip]; v.load();
+  v.addEventListener('loadeddata', () => {
+    if (v !== next || clip !== nextClip) return;
+    // Safari decodes nothing until a video has played: play for an instant, then hold the first frame
+    v.play().then(() => { v.pause(); v.currentTime = 0; }).catch(() => {}).finally(() => { if (v === next) nextReady = true; });
+  }, {once: true});
+}
 
 const gl = canvas.getContext('webgl', {premultipliedAlpha: true, alpha: true});
 if (gl) {
@@ -75,23 +105,41 @@ if (gl) {
     }
     requestAnimationFrame(draw);
   };
-  video.addEventListener('loadeddata', () => { size(); draw(); }, {once: true});
+  firstClip.then(() => {
+    video.src = blobs[0] || clipUrl(0);
+    video.addEventListener('loadeddata', () => { size(); draw(); play(); }, {once: true});
+  });
 
-  // when a clip ends, the one already loaded takes over and another is loaded behind it
-  const onEnded = () => {
-    const done = video;
-    video = next;
-    video.play().catch(() => {});
-    next = done;
-    next.src = clipUrl(pick());
-    next.load();
+  // when a clip ends, the prepared one takes over at once; if none is ready yet, the same clip plays again
+  const onEnded = (e) => {
+    if (e.target !== video) return;
+    if (nextReady) {
+      const done = video;
+      video = next; current = nextClip;
+      video.currentTime = 0;
+      next = done;
+    } else video.currentTime = 0;
+    play();
+    if (loaded().length) prepareNext();
   };
   video.addEventListener('ended', onEnded);
   next.addEventListener('ended', onEnded);
+  // the first other clip to arrive is made ready behind the one playing
+  const waitForMore = setInterval(() => { if (!nextReady && loaded().some((i) => i !== current)) { prepareNext(); clearInterval(waitForMore); } }, 500);
+
+  // watchdog: if playback ever stalls, nudge it; if it stays stuck, move on to the next clip
+  let lastTime = -1, stuckFor = 0;
+  setInterval(() => {
+    if (document.hidden || !video.src) return;
+    if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; stuckFor = 0; return; }
+    stuckFor++;
+    if (video.paused) { play(); return; }      // refused to start (e.g. Low Power Mode): just keep asking
+    if (stuckFor === 2) play();
+    if (stuckFor >= 4) { stuckFor = 0; onEnded({target: video}); }   // playing but frozen: move on
+  }, 500);
 
   // iPhones in Low Power Mode refuse to start a video on their own: start it on the first touch
-  const play = () => video.play().catch(() => {});
-  play();
+  function play() { video.play().catch(() => {}); }
   for (const event of ['pointerdown', 'touchend', 'keydown']) addEventListener(event, play, {once: true, passive: true});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); });
 }

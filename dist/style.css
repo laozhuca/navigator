@@ -29,7 +29,7 @@ form:not(:focus-within) #cursor { animation: none; background: transparent; bord
 
 /* The small veiled figure (servant.js): outside the tank, in front of the frame's lower right corner. */
 #servant { position: fixed; z-index: 2; pointer-events: none; aspect-ratio: 464 / 486;
-  height: clamp(110px, min(30vh, 42vw), 300px); right: clamp(8px, 5vw, 90px); bottom: 0;
+  height: clamp(132px, min(36vh, 50.4vw), 360px); right: clamp(8px, 5vw, 90px); bottom: 0;
   filter: drop-shadow(-5px 3px 9px rgba(0, 0, 0, .6));
   opacity: 0; transition: opacity 2.5s ease; }
 #servant.shown { opacity: 1; }
