@@ -14,7 +14,7 @@ Open http://localhost:8000.
 
 ## Where answers come from
 
-Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The voice is `server/voice.txt`: the server reads it from GitHub (`main`) at start and every 5 minutes, so a change merged to `main` reaches the live server within about 10 minutes, with no deploy. If GitHub cannot be reached it keeps the last voice it read, or the default in `server/navigator.py`. Messages leave the device; the server does not log them.
+Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The page sends each question with the asker's time zone and UTC offset, so the answer knows the local date and time. Questions that need live facts (weather, news, prices, scores; picked by keywords, English and Chinese) get an OpenRouter web search of 3 results, which costs extra per search (about $0.012 at OpenRouter's current rate); set `WEB_SEARCH=off` on the service to turn it off. The voice is `server/voice.txt`: the server reads it from GitHub (`main`) at start and every 5 minutes, so a change merged to `main` reaches the live server within about 10 minutes, with no deploy. If GitHub cannot be reached it keeps the last voice it read, or the default in `server/navigator.py`. Messages leave the device; the server does not log them.
 
 When that server cannot be reached (or before it has been deployed), NeoLink's reply server stands in and answers in NeoLink's voice. When neither answers, the page loads Transformers.js and a small SmolLM2 model into the browser (`dist/model.js`), as NeoLink does.
 
