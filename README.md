@@ -14,7 +14,7 @@ Open http://localhost:8000.
 
 ## Where answers come from
 
-Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The voice is `DEFAULT_SYSTEM` in `server/navigator.py`; to change it, edit it and redeploy. Messages leave the device; the server does not log them.
+Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The voice is `server/voice.txt`: the server reads it from GitHub (`main`) at start and every 5 minutes, so a change merged to `main` reaches the live server within about 10 minutes, with no deploy. If GitHub cannot be reached it keeps the last voice it read, or the default in `server/navigator.py`. Messages leave the device; the server does not log them.
 
 When that server cannot be reached (or before it has been deployed), NeoLink's reply server stands in and answers in NeoLink's voice. When neither answers, the page loads Transformers.js and a small SmolLM2 model into the browser (`dist/model.js`), as NeoLink does.
 
