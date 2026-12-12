@@ -14,7 +14,7 @@ Open http://localhost:8000.
 
 ## Where answers come from
 
-Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The voice is the `SYSTEM_PROMPT` setting on the Cloud Run service (unset, the default in `server/navigator.py`), so it can be changed without a redeploy. Messages leave the device; the server does not log them.
+Each question goes to Navigator's reply server (`server/`), which asks DeepSeek V4 Flash through OpenRouter for a short, useful answer in the creature's voice. The voice is `DEFAULT_SYSTEM` in `server/navigator.py`; to change it, edit it and redeploy. Messages leave the device; the server does not log them.
 
 When that server cannot be reached (or before it has been deployed), NeoLink's reply server stands in and answers in NeoLink's voice. When neither answers, the page loads Transformers.js and a small SmolLM2 model into the browser (`dist/model.js`), as NeoLink does.
 
