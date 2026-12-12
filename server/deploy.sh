@@ -29,8 +29,8 @@ gcloud secrets add-iam-policy-binding "${SECRET}" --project="${PROJECT}" --quiet
   --member="serviceAccount:${number}-compute@developer.gserviceaccount.com" \
   --role=roles/secretmanager.secretAccessor >/dev/null
 
-# The voice is the one in navigator.py: any SYSTEM_PROMPT setting left on the service
-# is removed, so a deploy always speaks with the voice in the code. One instance, so the in-memory limits count every request. It scales to zero
+# The voice comes from server/voice.txt on GitHub (see navigator.py); an old SYSTEM_PROMPT
+# setting on the service is removed, as it is no longer read. One instance, so the in-memory limits count every request. It scales to zero
 # when idle; the page wakes it on open, and the CPU boost speeds up starting.
 gcloud run deploy "${SERVICE}" --project="${PROJECT}" --region="${REGION}" --quiet \
   --source="${HERE}" --allow-unauthenticated \

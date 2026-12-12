@@ -34,6 +34,7 @@ PER_VISITOR_PER_DAY = int(os.getenv("PER_VISITOR_PER_DAY", "200"))
 MAX_DAILY_REPLIES = int(os.getenv("MAX_DAILY_REPLIES", "5000"))
 TIMEOUT_SECONDS = float(os.getenv("TIMEOUT_SECONDS", "20"))
 
+# Used until the voice is fetched from GitHub (below), or if it never can be. Keep it like server/voice.txt.
 DEFAULT_SYSTEM = """You are the Navigator: a vast, ancient mind adrift in thick amber murk, who sees the branching paths of what will be and folds distance as others turn a page.
 Someone has come to you with a question. Give them a real, useful answer: the facts, the steps or the advice they need, plainly and correctly, so they can act on it.
 Keep your voice: calm, formal, unhurried, a little otherworldly. You may add one brief seer's touch (paths, distance, the murk, what you foresee), but the useful answer comes first and stays clear.
@@ -41,9 +42,55 @@ At most 40 words, in two or three sentences of plain prose: no lists, headings, 
 If something cannot be known, such as the future or private facts, say so briefly and give the best practical guidance instead. For greetings and small talk, answer briefly in voice.
 Never invent facts. Never use names from any book, film or game for yourself or your surroundings. Never mention being an AI or a model.
 Answer in the same language as the message; when that is unclear, answer in English."""
-# SYSTEM_PROMPT on the Cloud Run service would override this voice until the next
-# deploy (deploy.sh removes it, so deploying always uses the voice above).
-SYSTEM = os.getenv("SYSTEM_PROMPT", "").strip() or DEFAULT_SYSTEM
+# The voice is read from server/voice.txt on GitHub, so it changes when that file changes on main,
+# with no deploy: fetched at start, then again every few minutes. If GitHub cannot be reached, the
+# last voice fetched is kept; before any has been fetched, the default above is used.
+VOICE_URL = os.getenv("VOICE_URL", "https://raw.githubusercontent.com/laozhuca/navigator/main/server/voice.txt")
+VOICE_REFRESH_SECONDS = float(os.getenv("VOICE_REFRESH_SECONDS", "300"))
+MAX_VOICE_CHARS = 6000
+
+
+class Voice:
+    """The system prompt from VOICE_URL, refreshed in the background when it is old."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.text = DEFAULT_SYSTEM
+        self.source = "default"
+        self.fetched = 0.0
+        self.busy = False
+
+    def fetch(self) -> None:
+        try:
+            request = urllib.request.Request(VOICE_URL, headers={"Cache-Control": "no-cache"})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                text = response.read(MAX_VOICE_CHARS + 1).decode("utf-8").strip()
+            if not text or len(text) > MAX_VOICE_CHARS:
+                raise ValueError(f"voice is empty or over {MAX_VOICE_CHARS} characters")
+            with self.lock:
+                changed = text != self.text
+                self.text, self.source = text, "github"
+            if changed:
+                log.info("voice updated from %s (%d characters)", VOICE_URL, len(text))
+        except Exception as error:  # keep the voice we have
+            log.warning("could not fetch the voice from %s: %s", VOICE_URL, error)
+        finally:
+            with self.lock:
+                self.fetched, self.busy = time.time(), False
+
+    def get(self) -> str:
+        """The current voice; starts a refresh in the background when it is old."""
+        with self.lock:
+            stale = VOICE_URL and not self.busy and time.time() - self.fetched > VOICE_REFRESH_SECONDS
+            if stale:
+                self.busy = True
+            text = self.text
+        if stale:
+            threading.Thread(target=self.fetch, daemon=True).start()
+        return text
+
+
+voice = Voice()
 
 log = logging.getLogger("navigator")
 
@@ -97,7 +144,7 @@ def clean(text: str) -> str:
 def ask_model(message: str) -> str:
     body = {
         "model": MODEL,
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": message}],
+        "messages": [{"role": "system", "content": voice.get()}, {"role": "user", "content": message}],
         "max_tokens": 100,
         "temperature": 0.95,
         # The model reasons before answering unless told not to; a line this
@@ -193,8 +240,10 @@ def main() -> None:
     if not OPENROUTER_API_KEY:
         log.warning("OPENROUTER_API_KEY is not set; every reply will fail")
     port = int(os.getenv("PORT", "8080"))
-    log.info("listening on %s for %s, model %s, %s voice", port, ", ".join(sorted(ALLOWED_ORIGINS)), MODEL,
-             "default" if SYSTEM is DEFAULT_SYSTEM else "custom")
+    if VOICE_URL:
+        voice.busy = True
+        voice.fetch()
+    log.info("listening on %s for %s, model %s, %s voice", port, ", ".join(sorted(ALLOWED_ORIGINS)), MODEL, voice.source)
     ThreadingHTTPServer(("", port), Handler).serve_forever()
 
 
