@@ -179,7 +179,11 @@ async function askServer(server, text) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 20000);
   try {
-    const response = await fetch(server + '/reply', {method: 'POST', body: text, signal: stop.signal});
+    // Navigator's own server also gets the asker's time zone and UTC offset (for the time, and the
+    // place for the weather); NeoLink's stand-in gets the question alone, as it expects.
+    const body = server === servers[0] ? JSON.stringify({message: text,
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || '', offset: -new Date().getTimezoneOffset()}) : text;
+    const response = await fetch(server + '/reply', {method: 'POST', body, signal: stop.signal});
     const data = await response.json();
     if (response.ok && data.answer) return data.answer;
     if (response.status === 429) return 'The water is too stirred. Wait a little, then ask again.';
