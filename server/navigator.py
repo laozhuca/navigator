@@ -33,6 +33,10 @@ PER_VISITOR_PER_MINUTE = int(os.getenv("PER_VISITOR_PER_MINUTE", "6"))
 PER_VISITOR_PER_DAY = int(os.getenv("PER_VISITOR_PER_DAY", "200"))
 MAX_DAILY_REPLIES = int(os.getenv("MAX_DAILY_REPLIES", "5000"))
 TIMEOUT_SECONDS = float(os.getenv("TIMEOUT_SECONDS", "20"))
+# Questions that need live facts (weather, news, prices...) get a web search through OpenRouter,
+# which costs extra per search; WEB_SEARCH=off turns it off. Other questions are answered as before.
+WEB_SEARCH = os.getenv("WEB_SEARCH", "on").lower() not in ("off", "0", "false", "no")
+WEB_RESULTS = int(os.getenv("WEB_RESULTS", "3"))
 
 # Used until the voice is fetched from GitHub (below), or if it never can be. Keep it like server/voice.txt.
 DEFAULT_SYSTEM = """You are the Navigator: a vast, ancient mind adrift in thick amber murk, who sees the branching paths of what will be and folds distance as others turn a page.
@@ -133,24 +137,69 @@ limits = Limits()
 
 
 def clean(text: str) -> str:
-    """One line, no wrapping quotes or markdown, at most about 240 characters."""
+    """One line, no wrapping quotes, markdown or links, at most about 240 characters."""
     line = " ".join(text.split())
+    line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)            # [source](url) -> source
+    line = re.sub(r"\s*\(?\bhttps?://\S+\)?", "", line)                # bare links
+    line = re.sub(r"\*\*|__", "", line)
     line = re.sub(r"^[\s\"'“”‘’«»*_`#>-]+|[\s\"'“”‘’«»*_`]+$", "", line)
     if len(line) > 240:
         line = line[:240].rsplit(" ", 1)[0] + "…"
     return line
 
 
-def ask_model(message: str) -> str:
+# What sounds like it needs today's facts. Kept simple on purpose: a miss only means no search.
+LIVE = re.compile(
+    r"\b(weather|forecast|temperature|rain(ing)?|snow(ing)?|sunny|humid|wind|storm|news|headlines?|latest|"
+    r"current(ly)?|right now|today|tonight|tomorrow|yesterday|this (week|weekend|month|year)|"
+    r"scores?|won|wins|winner|match|game|price|prices|stock|shares?|bitcoin|crypto|exchange rate|"
+    r"election|president|prime minister|ceo|release date|released|open now|opening hours|traffic|"
+    r"20[2-9]\d)\b|天气|气温|下雨|下雪|新闻|最新|今天|今晚|明天|昨天|现在|目前|比分|价格|股价|汇率",
+    re.IGNORECASE)
+
+
+def when(zone: str, offset: int | None) -> str:
+    """The asker's date and time, from the server's clock and their UTC offset (minutes ahead of UTC)."""
+    now = time.time()
+    if offset is None:
+        return time.strftime("It is now %A, %d %B %Y, %H:%M UTC.", time.gmtime(now))
+    local = time.strftime("%A, %d %B %Y, %H:%M", time.gmtime(now + offset * 60))
+    sign = "+" if offset >= 0 else "-"
+    utc = f"UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}"
+    return f"For the asker it is now {local} ({zone + ', ' if zone else ''}{utc})."
+
+
+def place(zone: str) -> str:
+    """A rough place from a time zone name such as America/Los_Angeles, or ''."""
+    if "/" not in zone or zone.startswith("Etc/"):
+        return ""
+    return zone.rsplit("/", 1)[1].replace("_", " ")
+
+
+def ask_model(message: str, zone: str = "", offset: int | None = None) -> str:
+    near = place(zone)
+    context = when(zone, offset) + (
+        f" Their time zone suggests they are near {near}; use that as their location unless they name another." if near else "")
+    search = WEB_SEARCH and bool(LIVE.search(message))
+    if search:
+        context += " Web search results about the question are given below; use them for live facts, without links or citations."
+    else:
+        context += " You have no live data such as weather or news here; if a question needs it, say you cannot see it from the murk."
+    # The search is made from the question, so the place goes with it.
+    asked = f"{message} (near {near})" if search and near else message
     body = {
         "model": MODEL,
-        "messages": [{"role": "system", "content": voice.get()}, {"role": "user", "content": message}],
+        "messages": [{"role": "system", "content": voice.get()}, {"role": "system", "content": context},
+                     {"role": "user", "content": asked}],
         "max_tokens": 100,
-        "temperature": 0.95,
+        "temperature": 0.7,
         # The model reasons before answering unless told not to; a line this
         # short does not need it, and it would add seconds.
         "reasoning": {"enabled": False},
     }
+    if search:
+        body["plugins"] = [{"id": "web", "max_results": WEB_RESULTS, "search_prompt":
+                            "Web search results follow. Use them for live facts. Do not cite, link or name the sources."}]
     request = urllib.request.Request(OPENROUTER_URL, json.dumps(body).encode(), {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
@@ -206,12 +255,17 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             size = 0
-        if size <= 0 or size > MAX_MESSAGE_CHARS * 4 + 64:
+        if size <= 0 or size > MAX_MESSAGE_CHARS * 4 + 256:
             return self._send(413, {"error": "The message is too long."})
         try:
             raw = self.rfile.read(size).decode("utf-8")
             # Sent as text/plain so the browser need not ask permission first.
-            message = (json.loads(raw).get("message") if raw.lstrip().startswith("{") else raw).strip()
+            sent = json.loads(raw) if raw.lstrip().startswith("{") else {"message": raw}
+            message = sent.get("message").strip()
+            # the page also sends the asker's time zone and UTC offset, for the time and the weather
+            zone = re.sub(r"[^A-Za-z0-9_/+-]", "", str(sent.get("zone") or ""))[:64]
+            offset = sent.get("offset")
+            offset = int(offset) if isinstance(offset, (int, float)) and -16 * 60 <= offset <= 16 * 60 else None
         except (ValueError, AttributeError):
             return self._send(400, {"error": "Unreadable message."})
         if not message or len(message) > MAX_MESSAGE_CHARS:
@@ -222,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
         if refusal:
             return self._send(429, {"error": refusal})
         try:
-            answer = ask_model(message)
+            answer = ask_model(message, zone, offset)
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as error:
             log.warning("model call failed: %s", error)
             return self._send(502, {"error": "The thought was lost in the silt."})
