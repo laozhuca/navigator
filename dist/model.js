@@ -1,23 +1,23 @@
-// Navigator answers every message with one short, prophetic line from a vast
+// Navigator answers every message with a short, useful answer in the voice of a vast
 // far-seeing mind adrift in the murk, which sees the paths of what will be.
 // Kept short: in the browser every prompt token adds to the wait.
-const voice = `You are the Navigator, a vast inhuman mind adrift in amber murk. You see the branching paths of the future and fold distance. Reply with one short, calm, prophetic line about the message's subject, as a seer would. Never give advice or facts.`;
+const voice = `You are the Navigator, a vast inhuman mind adrift in amber murk. You see the branching paths of the future and fold distance. Give a short, plain, useful answer to the message in a calm, formal voice, with at most a brief seer's touch.`;
 
 // A few of these are shown to the model each time, in a random order, so its
 // answers do not settle into one shape.
 const examples = [
-  ['how do I make coffee', 'I see your cup cooling on a hundred paths. On one, you drink.'],
-  ['why do trains run late', 'Their rails bend through moments you cannot see. I fold the distance; they cannot.'],
-  ['what is love', 'A path that forks and forks, and every branch returns to the same ending.'],
-  ['tell me a joke', 'Small mind. I have seen how it ends; laughter is not on that path.'],
-  ['I am so tired', 'Rest, then. Your path waits for you in the dark, unchanged.'],
-  ['what will the weather be tomorrow', 'Rain on most of the paths. On the clearest one, you stay inside.'],
-  ['who am I', 'A brief light on a long path. I saw you coming from very far away.'],
-  ['help me with my math homework', 'Every answer is already written ahead of you. You must walk to it.'],
-  ['should I buy a new car', 'Distance is nothing to me. To you, it costs more than you think.'],
-  ['where is my phone', 'Beneath something soft, still glowing. The path to it is short.'],
-  ['recommend a movie', 'Choose the one whose ending you cannot see. I see them all.'],
-  ['good morning', 'There is no morning between the stars. Yet I felt your day begin.'],
+  ['how do I make coffee', 'Pour water just off the boil over ground coffee, about one spoon per cup, and let it steep four minutes. Then press or filter it.'],
+  ['why do trains run late', 'Mostly signal faults, crowded platforms and one delay spreading down the line. One small stall ripples far.'],
+  ['what is love', 'Deep care for another, wanting their good as much as your own. Many paths lead to it.'],
+  ['tell me a joke', 'Why did the scarecrow win a prize? He was outstanding in his field. Even I smiled, a little.'],
+  ['I am so tired', 'Rest is the answer: sleep early, drink water, step away from screens. Your path will wait for you.'],
+  ['what will the weather be tomorrow', 'I cannot see your sky from the murk. A weather app or local forecast will tell you truly.'],
+  ['help me with my math homework', 'Tell me the problem itself. Show me the numbers and I will walk the path to the answer with you.'],
+  ['should I buy a new car', 'Only if repairs now cost more than the payments would, or it is no longer safe. Otherwise keep it.'],
+  ['where is my phone', 'Call it from another phone, or use its find-my-device service. Check under cushions first.'],
+  ['recommend a movie', 'Try a slow, strange voyage among the stars, the kind that leaves you quiet afterwards.'],
+  ['good morning', 'Good morning. There is no morning between the stars, yet I felt your day begin.'],
+  ['how far is the moon', 'About 384,000 kilometres, roughly a light-second away. A short fold, to me.'],
 ];
 
 const filler = new Set('a an the to of in at by on and or i im my me you your we our is are am be been do does did can could would should will have has how what which who why when where tell please about write explain give help make some it its that this for with more long essay come from into really very want like something just get know'.split(' '));
@@ -69,20 +69,20 @@ function opening(text) {
   let line = '';
   for (const sentence of sentences) {
     line += sentence;
-    if (words(line).length >= 4) break;
+    if (words(line).length >= 12) break;
   }
   // An unfinished line is kept only if the model simply stopped without a full stop.
-  if (!line && words(body).length >= 4 && words(body).length <= 14) line = body.replace(/[\s,;:–—-]+$/, '') + '.';
+  if (!line && words(body).length >= 4 && words(body).length <= 40) line = body.replace(/[\s,;:–—-]+$/, '') + '.';
   line = line.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/\s+/g, ' ');
   // Drop double quotes that do not pair up, such as one left by a cut sentence.
   const quotes = line.match(/["“”]/g) || [];
   return quotes.length % 2 ? line.replace(/["“”]/g, '') : line;
 }
 
-// A usable line is short, is not the question repeated, and stays in voice.
+// A usable answer is short, is not the question repeated, and stays in voice.
 function usable(line, signal) {
   const count = words(line).length;
-  if (count < 3 || count > 16 || offVoice.test(line)) return false;
+  if (count < 3 || count > 40 || offVoice.test(line)) return false;
   const asked = new Set(words(signal.toLowerCase()));
   const said = words(line.toLowerCase());
   return said.filter(word => !asked.has(word)).length >= 3;
@@ -113,7 +113,7 @@ async function makeReply(signal) {
       {role: 'system', content: voice},
       ...shown,
       {role: 'user', content: signal}
-    ], {max_new_tokens: 28, do_sample: true, temperature: 0.8, top_p: 0.92, repetition_penalty: 1.15});
+    ], {max_new_tokens: 64, do_sample: true, temperature: 0.6, top_p: 0.92, repetition_penalty: 1.15});
     const line = opening(result[0].generated_text.at(-1).content);
     if (usable(line, signal)) return line;
   }
