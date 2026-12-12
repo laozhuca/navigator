@@ -41,8 +41,8 @@ At most 40 words, in two or three sentences of plain prose: no lists, headings, 
 If something cannot be known, such as the future or private facts, say so briefly and give the best practical guidance instead. For greetings and small talk, answer briefly in voice.
 Never invent facts. Never use names from any book, film or game for yourself or your surroundings. Never mention being an AI or a model.
 Answer in the same language as the message; when that is unclear, answer in English."""
-# The voice can be changed without a new build: set SYSTEM_PROMPT on the
-# Cloud Run service (a new revision starts with it). Unset, the default above.
+# SYSTEM_PROMPT on the Cloud Run service would override this voice until the next
+# deploy (deploy.sh removes it, so deploying always uses the voice above).
 SYSTEM = os.getenv("SYSTEM_PROMPT", "").strip() or DEFAULT_SYSTEM
 
 log = logging.getLogger("navigator")
