@@ -130,6 +130,7 @@ async function showAnswer(text, chant = null) {
     span.textContent = part;
     return span;
   }));
+  reply.classList.toggle('long', text.length > 180);
   reply.classList.add('shown');
   const spans = [...reply.children];
   for (const span of spans) span.classList.add('in');
