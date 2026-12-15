@@ -52,16 +52,16 @@ gcloud iam service-accounts add-iam-policy-binding "${EMAIL}" --project="${PROJE
   --member="principalSet://iam.googleapis.com/projects/${number}/locations/global/workloadIdentityPools/${POOL}/attribute.repository/${REPO}" \
   --role=roles/iam.workloadIdentityUser >/dev/null
 
-# tell the workflow where to deploy (repository variables: names, not secrets)
+# tell the workflow where to deploy: repository secrets, so the public logs never show them
 provider="projects/${number}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}"
 if command -v gh >/dev/null && gh auth status >/dev/null 2>&1 &&
-   gh variable set GCP_PROJECT --repo "${REPO}" --body "${PROJECT}" &&
-   gh variable set GCP_WIF_PROVIDER --repo "${REPO}" --body "${provider}" &&
-   gh variable set GCP_DEPLOYER --repo "${REPO}" --body "${EMAIL}"; then
-  echo "Repository variables set."
+   gh secret set GCP_PROJECT --repo "${REPO}" --body "${PROJECT}" &&
+   gh secret set GCP_WIF_PROVIDER --repo "${REPO}" --body "${provider}" &&
+   gh secret set GCP_DEPLOYER --repo "${REPO}" --body "${EMAIL}"; then
+  echo "Repository secrets set."
 else
   echo
-  echo "Add these three at https://github.com/${REPO}/settings/variables/actions (New repository variable):"
+  echo "Add these three at https://github.com/${REPO}/settings/secrets/actions (New repository secret):"
   echo "  GCP_PROJECT       ${PROJECT}"
   echo "  GCP_WIF_PROVIDER  ${provider}"
   echo "  GCP_DEPLOYER      ${EMAIL}"

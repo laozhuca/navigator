@@ -1,7 +1,8 @@
 # Deploys the reply server (server/) to Cloud Run whenever its code changes on main.
 # Voice-only changes (server/voice.txt) need no deploy: the server reads that file from GitHub.
-# Needs the one-time setup in server/setup-auto-deploy.sh and the repository variables
-# GCP_PROJECT, GCP_WIF_PROVIDER and GCP_DEPLOYER; until they are set, it does nothing.
+# Needs the one-time setup in server/setup-auto-deploy.sh, which stores where to deploy as the
+# repository secrets GCP_PROJECT, GCP_WIF_PROVIDER and GCP_DEPLOYER (secrets, so the logs of this
+# public repository never show them); until they are set, it does nothing.
 name: Deploy reply server
 
 on:
@@ -20,20 +21,29 @@ permissions:
 
 jobs:
   deploy:
-    if: vars.GCP_WIF_PROVIDER != ''
     runs-on: ubuntu-latest
+    env:
+      READY: ${{ secrets.GCP_WIF_PROVIDER != '' }}
+      PROJECT: ${{ secrets.GCP_PROJECT }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - if: env.READY != 'true'
+        run: echo "Not set up yet (server/setup-auto-deploy.sh); nothing to deploy."
+      - if: env.READY == 'true'
+        uses: actions/checkout@v4
+      - if: env.READY == 'true'
+        uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: Deploy
-        run: SETUP=0 PROJECT='${{ vars.GCP_PROJECT }}' server/deploy.sh
-      - name: Check the live server answers
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER }}
+      - if: env.READY == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+      - if: env.READY == 'true'
+        name: Deploy
+        run: SETUP=0 server/deploy.sh
+      - if: env.READY == 'true'
+        name: Check the live server answers
         run: |
-          url="$(gcloud run services describe navigator-oracle --project='${{ vars.GCP_PROJECT }}' --region=us-central1 --format='value(status.url)')"
+          url="$(gcloud run services describe navigator-oracle --project="$PROJECT" --region=us-central1 --format='value(status.url)')"
           curl -fsS --retry 5 --retry-delay 5 "$url/health"
           answer="$(curl -fsS --retry 3 --retry-delay 5 -m 40 -X POST -H 'Origin: https://laozhuca.github.io' \
             --data '{"message":"what time is it","zone":"UTC","offset":0}' "$url/reply")"
