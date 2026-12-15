@@ -158,6 +158,12 @@ LIVE = re.compile(
     re.IGNORECASE)
 
 
+# Of those, questions about the asker's surroundings, where their place helps the search.
+LOCAL = re.compile(
+    r"\b(weather|forecast|temperature|rain(ing)?|snow(ing)?|sunny|humid|wind|storm|traffic|open now|"
+    r"opening hours|near me|nearby)\b|天气|气温|下雨|下雪|附近|交通", re.IGNORECASE)
+
+
 def when(zone: str, offset: int | None) -> str:
     """The asker's date and time, from the server's clock and their UTC offset (minutes ahead of UTC)."""
     now = time.time()
@@ -190,7 +196,8 @@ def ask_model(message: str, zone: str = "", offset: int | None = None) -> str:
         context += " You have no live data such as weather or news here; if a question needs it, say you cannot see it from the murk."
     # The search is made from the question, so the place goes with it.
     # (as a hint the question overrides: "Shanghai weather" asked from Los Angeles is about Shanghai)
-    asked = f"{message} (if no place is named: near {near})" if search and near else message
+    # (only for local questions: news and prices are searched as asked, not for the asker's town)
+    asked = f"{message} (if no place is named: near {near})" if search and near and LOCAL.search(message) else message
     body = {
         "model": MODEL,
         "messages": [{"role": "system", "content": voice.get()}, {"role": "system", "content": context},
