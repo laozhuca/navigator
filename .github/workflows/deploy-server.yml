@@ -1,0 +1,41 @@
+# Deploys the reply server (server/) to Cloud Run whenever its code changes on main.
+# Voice-only changes (server/voice.txt) need no deploy: the server reads that file from GitHub.
+# Needs the one-time setup in server/setup-auto-deploy.sh and the repository variables
+# GCP_PROJECT, GCP_WIF_PROVIDER and GCP_DEPLOYER; until they are set, it does nothing.
+name: Deploy reply server
+
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', '!server/voice.txt']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # for the short-lived token Google Cloud trusts
+
+jobs:
+  deploy:
+    if: vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy
+        run: SETUP=0 PROJECT='${{ vars.GCP_PROJECT }}' server/deploy.sh
+      - name: Check the live server answers
+        run: |
+          url="$(gcloud run services describe navigator-oracle --project='${{ vars.GCP_PROJECT }}' --region=us-central1 --format='value(status.url)')"
+          curl -fsS --retry 5 --retry-delay 5 "$url/health"
+          answer="$(curl -fsS --retry 3 --retry-delay 5 -m 40 -X POST -H 'Origin: https://laozhuca.github.io' \
+            --data '{"message":"what time is it","zone":"UTC","offset":0}' "$url/reply")"
+          echo "$answer"
+          echo "$answer" | grep -q '"answer"'

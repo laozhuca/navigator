@@ -22,7 +22,11 @@ When that server cannot be reached (or before it has been deployed), NeoLink's r
 
 `server/navigator.py` is a copy of NeoLink's reply server with only the creature's voice. It uses only the Python standard library, holds the OpenRouter key, answers only `https://laozhuca.github.io`, allows each visitor 6 messages a minute and 200 a day, stops after 5,000 replies a day, and refuses messages over 500 characters. The counts live in memory, so it runs as a single Cloud Run instance.
 
-To deploy it (needs `gcloud` signed in to the project):
+It deploys itself: `.github/workflows/deploy-server.yml` deploys the server to Cloud Run whenever `server/` changes on `main` (voice-only edits to `server/voice.txt` need no deploy), then checks that it answers. GitHub signs in to Google Cloud with a short-lived token (Workload Identity Federation), with no key stored. Set this up once from Cloud Shell, after the first deploy:
+
+    PROJECT=your-project server/setup-auto-deploy.sh
+
+The first deploy, by hand (needs `gcloud` signed in to the project):
 
     PROJECT=your-project server/deploy.sh
 
