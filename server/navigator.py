@@ -137,14 +137,14 @@ limits = Limits()
 
 
 def clean(text: str) -> str:
-    """One line, no wrapping quotes, markdown or links, at most about 240 characters."""
+    """One line, no wrapping quotes, markdown or links, at most about 300 characters."""
     line = " ".join(text.split())
     line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)            # [source](url) -> source
     line = re.sub(r"\s*\(?\bhttps?://\S+\)?", "", line)                # bare links
     line = re.sub(r"\*\*|__", "", line)
     line = re.sub(r"^[\s\"'“”‘’«»*_`#>-]+|[\s\"'“”‘’«»*_`]+$", "", line)
-    if len(line) > 240:
-        line = line[:240].rsplit(" ", 1)[0] + "…"
+    if len(line) > 300:
+        line = line[:300].rsplit(" ", 1)[0] + "…"
     return line
 
 
@@ -179,19 +179,23 @@ def place(zone: str) -> str:
 def ask_model(message: str, zone: str = "", offset: int | None = None) -> str:
     near = place(zone)
     context = when(zone, offset) + (
-        f" Their time zone suggests they are near {near}; use that as their location unless they name another." if near else "")
+        f" Their time zone suggests they are near {near}. Use that only for weather and local questions that name no place;"
+        f" a place they name always comes first. For news, give the main national and world headlines unless they ask"
+        f" about a place." if near else "")
     search = WEB_SEARCH and bool(LIVE.search(message))
     if search:
-        context += " Web search results about the question are given below; use them for live facts, without links or citations."
+        context += (" Web search results about the question are given below; use them for live facts, without links or"
+                    " citations. Answer only what was asked, in at most 40 words.")
     else:
         context += " You have no live data such as weather or news here; if a question needs it, say you cannot see it from the murk."
     # The search is made from the question, so the place goes with it.
-    asked = f"{message} (near {near})" if search and near else message
+    # (as a hint the question overrides: "Shanghai weather" asked from Los Angeles is about Shanghai)
+    asked = f"{message} (if no place is named: near {near})" if search and near else message
     body = {
         "model": MODEL,
         "messages": [{"role": "system", "content": voice.get()}, {"role": "system", "content": context},
                      {"role": "user", "content": asked}],
-        "max_tokens": 100,
+        "max_tokens": 140,
         "temperature": 0.7,
         # The model reasons before answering unless told not to; a line this
         # short does not need it, and it would add seconds.

@@ -50,6 +50,8 @@ output { position: fixed; left: calc((var(--ol, 0px) + 100vw - var(--or, 0px)) /
   text-shadow: 0 0 1px #fff8, 0 0 12px var(--gold-glow), 0 0 30px rgba(230, 170, 70, .3);
   opacity: 0; pointer-events: auto; }
 output.shown { opacity: 1; }
+/* a long answer (live news, a few facts) in smaller letters, so it still fits above the figures */
+output.long { font-size: clamp(21px, 3.3vw, 38px); width: min(30ch, calc((100vw - var(--ol, 0px) - var(--or, 0px)) * .9)); }
 output span { opacity: 0; transition: opacity .8s ease; }
 output span.in { opacity: 1; }
 
