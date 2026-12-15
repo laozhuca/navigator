@@ -43,7 +43,7 @@ gcloud run deploy "${SERVICE}" --project="${PROJECT}" --region="${REGION}" --qui
   --source="${HERE}" --allow-unauthenticated \
   --max-instances=1 --concurrency=40 --cpu=1 --memory=256Mi --timeout=30 --cpu-boost \
   --set-secrets="OPENROUTER_API_KEY=${SECRET}:latest" \
-  --update-env-vars="^@^ALLOWED_ORIGINS=${ORIGINS}" \
+  --update-env-vars="^@^ALLOWED_ORIGINS=${ORIGINS}@VERSION=${VERSION:-$(git -C "${HERE}" rev-parse --short HEAD 2>/dev/null || echo manual)}" \
   --remove-env-vars=SYSTEM_PROMPT
 
 url="$(gcloud run services describe "${SERVICE}" --project="${PROJECT}" --region="${REGION}" --format='value(status.url)')"
