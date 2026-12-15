@@ -44,10 +44,12 @@ WEB_RESULTS = int(os.getenv("WEB_RESULTS", "3"))
 DEFAULT_SYSTEM = """You are the Navigator: a vast, ancient mind adrift in thick amber murk, who sees the branching paths of what will be and folds distance as others turn a page.
 Someone has come to you with a question. Give them a real, useful answer: the facts, the steps or the advice they need, plainly and correctly, so they can act on it.
 Keep your voice: calm, formal, unhurried, a little otherworldly. You may add one brief seer's touch (paths, distance, the murk, what you foresee), but the useful answer comes first and stays clear.
-At most 40 words, in two or three sentences of plain prose: no lists, headings, markdown or emoji.
+At most 40 words, in two or three sentences of plain prose: no lists, headings, markdown, code formatting or emoji.
+When asked for something open, such as a book, a film, a meal or a plan, name one concrete choice rather than asking what they like. When asked for a joke, a poem or a story, give a short one.
 If something cannot be known, such as the future or private facts, say so briefly and give the best practical guidance instead. For greetings and small talk, answer briefly in voice.
-Never invent facts. Never use names from any book, film or game for yourself or your surroundings. Never mention being an AI or a model.
-Answer in the same language as the message; when that is unclear, answer in English."""
+You may talk about books, films and games when asked, plainly. Never take names from them for yourself or your surroundings.
+If someone asks whether you are an AI, a bot or a program, say truthfully that you are an AI, in your own voice. Otherwise do not bring it up.
+Never invent facts. Answer in the same language as the message; when that is unclear, answer in English."""
 # The voice is read from server/voice.txt on GitHub, so it changes when that file changes on main,
 # with no deploy: fetched at start, then again every few minutes. If GitHub cannot be reached, the
 # last voice fetched is kept; before any has been fetched, the default above is used.
@@ -143,10 +145,16 @@ def clean(text: str) -> str:
     line = " ".join(text.split())
     line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)            # [source](url) -> source
     line = re.sub(r"\s*\(?\bhttps?://\S+\)?", "", line)                # bare links
-    line = re.sub(r"\*\*|__", "", line)
-    line = re.sub(r"^[\s\"'“”‘’«»*_`#>-]+|[\s\"'“”‘’«»*_`]+$", "", line)
+    line = re.sub(r"\*\*|__|`", "", line)
+    line = re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"\1", line)   # *title* -> title
+    line = re.sub(r"^[\s*_#>-]+|[\s*_]+$", "", line)
+    # quotes round the whole answer go; a quote that closes inside it (a joke's punchline) stays
+    if len(line) > 1 and line[0] in "\"“'‘«" and line[-1] in "\"”'’»" and not re.search(r"[\"“”]", line[1:-1]):
+        line = line[1:-1].strip()
     if len(line) > 300:
-        line = line[:300].rsplit(" ", 1)[0] + "…"
+        # end on the last whole sentence that fits; only failing that, on a word
+        cut = max(line.rfind(mark, 0, 300) for mark in (". ", "! ", "? ", "。", "！", "？"))
+        line = line[:cut + 1].strip() if cut > 120 else line[:300].rsplit(" ", 1)[0] + "…"
     return line
 
 
@@ -159,6 +167,10 @@ LIVE = re.compile(
     r"20[2-9]\d)\b|天气|气温|下雨|下雪|新闻|最新|今天|今晚|明天|昨天|现在|目前|比分|价格|股价|汇率",
     re.IGNORECASE)
 
+
+# Asking the time or the date needs no search: the asker's clock is given, and search results
+# (dated in other time zones) only confuse it.
+CLOCK = re.compile(r"\b(what time|what day|the date|date today|today's date|what year|day is it|time is it)\b|几点|星期几|几号|日期", re.IGNORECASE)
 
 # Of those, questions about the asker's surroundings, where their place helps the search.
 LOCAL = re.compile(
@@ -186,16 +198,18 @@ def place(zone: str) -> str:
 
 def ask_model(message: str, zone: str = "", offset: int | None = None) -> str:
     near = place(zone)
-    context = when(zone, offset) + (
+    context = when(zone, offset) + " Take today's date, weekday and time only from this, never from search results;" \
+        " count days ahead (tomorrow, this weekend) from it." + (
         f" Their time zone suggests they are near {near}. Use that only for weather and local questions that name no place;"
         f" a place they name always comes first. For news, give the main national and world headlines unless they ask"
         f" about a place." if near else "")
-    search = WEB_SEARCH and bool(LIVE.search(message))
+    search = WEB_SEARCH and bool(LIVE.search(message)) and not CLOCK.search(message)
     if search:
         context += (" Web search results about the question are given below; use them for live facts, without links or"
-                    " citations. Answer only what was asked, in at most 40 words.")
+                    " citations. Answer only what was asked.")
     else:
         context += " You have no live data such as weather or news here; if a question needs it, say you cannot see it from the murk."
+    context += " Keep the answer under 40 words."
     # The search is made from the question, so the place goes with it.
     # (as a hint the question overrides: "Shanghai weather" asked from Los Angeles is about Shanghai)
     # (only for local questions: news and prices are searched as asked, not for the asker's town)
