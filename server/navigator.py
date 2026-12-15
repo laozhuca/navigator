@@ -33,6 +33,8 @@ PER_VISITOR_PER_MINUTE = int(os.getenv("PER_VISITOR_PER_MINUTE", "6"))
 PER_VISITOR_PER_DAY = int(os.getenv("PER_VISITOR_PER_DAY", "200"))
 MAX_DAILY_REPLIES = int(os.getenv("MAX_DAILY_REPLIES", "5000"))
 TIMEOUT_SECONDS = float(os.getenv("TIMEOUT_SECONDS", "20"))
+# The commit this server was deployed from (set by deploy.sh), so a deploy can be checked from outside.
+VERSION = os.getenv("VERSION", "unknown")
 # Questions that need live facts (weather, news, prices...) get a web search through OpenRouter,
 # which costs extra per search; WEB_SEARCH=off turns it off. Other questions are answered as before.
 WEB_SEARCH = os.getenv("WEB_SEARCH", "on").lower() not in ("off", "0", "false", "no")
@@ -253,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         # The page calls this on open to wake the server; it is free and unlimited.
         if self.path == "/health":
-            self._send(200, {"ok": True})
+            self._send(200, {"ok": True, "version": VERSION})
         else:
             self._send(404, {"error": "Not found."})
 

@@ -39,12 +39,12 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
       - if: env.READY == 'true'
         name: Deploy
-        run: SETUP=0 server/deploy.sh
+        run: SETUP=0 VERSION="${GITHUB_SHA::7}" server/deploy.sh
       - if: env.READY == 'true'
         name: Check the live server answers
         run: |
           url="$(gcloud run services describe navigator-oracle --project="$PROJECT" --region=us-central1 --format='value(status.url)')"
-          curl -fsS --retry 5 --retry-delay 5 "$url/health"
+          curl -fsS --retry 5 --retry-delay 5 "$url/health" | tee /dev/stderr | grep -q "\"${GITHUB_SHA::7}\""
           answer="$(curl -fsS --retry 3 --retry-delay 5 -m 40 -X POST -H 'Origin: https://laozhuca.github.io' \
             --data '{"message":"what time is it","zone":"UTC","offset":0}' "$url/reply")"
           echo "$answer"
